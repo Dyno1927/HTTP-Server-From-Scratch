@@ -158,7 +158,7 @@ ParseResult HTTPParser::tryParse()
             // consume the line AND its CRLF.
             buffer_.erase(0, end + 2);
 
-            // split into exactly 3 tokens: METHOD SP TARGET SP VERSION
+            // split into exactly 3 tokens: METHOD SPACE TARGET SPACE VERSION
             std::size_t sp1 = line.find(' ');
             if (sp1 == std::string::npos)
             {

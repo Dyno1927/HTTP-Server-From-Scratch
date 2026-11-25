@@ -24,9 +24,7 @@ class Router
 {
   public:
     // Register a handler for method+pattern.
-    void add(const std::string &method,
-             const std::string &pattern,
-             Handler handler);
+    void add(const std::string &method, const std::string &pattern, Handler handler);
 
     // Dispatch: find a matching route, run its handler, or produce
     // 404 (unknown path) / 405 (known path, wrong method).
@@ -35,8 +33,7 @@ class Router
     // Does `pattern` match `target`? If yes, fill `params` with extracted
     // values (e.g. params["id"] = "42") and return true.
     // Public so it can be unit-tested directly.
-    static bool match(const std::string &pattern,
-                      const std::string &target,
+    static bool match(const std::string &pattern, const std::string &target,
                       std::map<std::string, std::string> &params);
 
   private:
