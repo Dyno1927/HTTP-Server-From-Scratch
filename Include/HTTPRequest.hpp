@@ -4,8 +4,7 @@
 #include <map>
 #include <string>
 
-// One parsed HTTP request. Phase 3 scope: request line + headers only.
-// The body arrives in Phase 5 (message framing), so there is no body field yet.
+// One parsed HTTP request. Body is filled in by the framing step (Phase 5).
 struct HTTPRequest
 {
     std::string method;  // e.g. "GET"
@@ -18,6 +17,7 @@ struct HTTPRequest
     // Path params extracted by the router, e.g. {"id":"42"}.
     // Empty for exact routes like /health. Filled in before the handler runs.
     std::map<std::string, std::string> params;
+    std::string body;
 };
 
 // Outcome of feeding bytes to the parser.

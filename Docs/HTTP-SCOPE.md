@@ -1,7 +1,7 @@
 # HTTP Scope — what this server implements
 
-Current phase: **Phase 4 (first REST API)**. Everything below is what the
-code in `Src/` actually does today. Planned features are not listed here.
+Current phase: **Phase 5 (correct HTTP message framing)**. Everything below is
+what the code in `Src/` actually does today. Planned features are not listed here.
 
 ## Implemented
 
@@ -23,12 +23,16 @@ code in `Src/` actually does today. Planned features are not listed here.
   method -> 405.
 - Correct framing: status line, headers, blank line, body; `Content-Length`
   matches body size; `Connection: close`.
+- Request bodies: `Content-Length` (fixed) and `Transfer-Encoding: chunked`
+  (decoded). Framing chosen per request; conflicting or ambiguous framing
+  (both headers, duplicate `Content-Length`, unsupported coding) is rejected.
+- Body size cap (1 MiB); chunked body cap enforced across chunks.
+- Trailers parsed after the final chunk.
 
 ## Not implemented yet
 
-- Request body (Phase 5).
-- `Content-Length` / chunked transfer coding (Phase 5).
 - Keep-alive / persistent connections (Phase 6).
+- Request pipelining (Phase 6).
 - Concurrency (Phase 10).
 - Static files, TLS, HTTP/2, WebSockets (later phases).
 
@@ -36,7 +40,7 @@ code in `Src/` actually does today. Planned features are not listed here.
 
 - One client at a time; a slow client blocks everyone.
 - No timeouts; a client that sends bytes slowly can hold a connection open.
-- No request body handling: any bytes after the header blank line are ignored.
+- Leftover bytes after a complete request are discarded (no pipelining yet).
 - `HTTP/1.0` is accepted but treated like `HTTP/1.1` (no version-specific
   behaviour yet).
 - Error responses are generic; no detail is echoed back to the client.

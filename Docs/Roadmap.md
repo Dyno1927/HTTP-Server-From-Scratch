@@ -790,35 +790,30 @@ These are potential future directions, not commitments.
 
 ## 12. Immediate Next Steps
 
-Phases 1, 2 and 3 are complete and tagged (`phase-1`, `phase-2`, `phase-3`).
-The next milestone is **Phase 4 — First REST API**.
+Phases 1, 2, 3, 4 and 5 are complete and tagged (`phase-1`..`phase-5`).
+The next milestone is **Phase 6 — Connection Management and Keep-Alive**.
 
-### Step 1 — Design the handler interface
-* A small `Handler` callable (request in, response out) or a virtual base.
-* Keep HTTP protocol handling separate from application logic.
+### Step 1 — Connection state machine
+* Read -> parse -> respond -> (close or reuse). Handle partial I/O on both
+  sides.
 
-### Step 2 — Add a route registry
-* Match method + path; support a path parameter (`{id}`).
-* Unknown route -> 404; unsupported method -> 405.
+### Step 2 — Keep-alive
+* Multiple requests on one TCP connection. Honour `Connection: close` and
+  HTTP/1.0 default-close. Only possible now that framing (Phase 5) is solid.
 
-### Step 3 — Implement the endpoints
-* `GET /health` -> server health.
-* `GET /api/items` -> collection.
-* `GET /api/items/{id}` -> single item or 404.
+### Step 3 — Preserve leftover bytes
+* `takeRequest()` must keep trailing bytes in `buffer_` for the next request
+  instead of clearing them (pipelining).
 
-### Step 4 — In-memory data store
-* A small `std::vector`/`std::map` of items; no database yet.
+### Step 4 — Timeouts and limits
+* Read/write timeouts, idle connection timeout, connection count cap.
 
-### Step 5 — JSON
-* Evaluate a maintained JSON library (nlohmann/json) for serialization.
-* Keep JSON an application-layer concern, not part of HTTP parsing.
+### Step 5 — Client disconnect handling
+* Handle `recv` returning 0 / `send` failures without crashing or leaking fds.
 
 ### Step 6 — Validate and document
-* Known vs unknown route, supported vs unsupported method, missing resource,
-  invalid parameter, correct status codes and content types.
-* Update `Docs/HTTP-SCOPE.md` with the new endpoints.
-
-Do not introduce authentication, databases, or a routing DSL yet.
+* Multiple requests on one connection, `Connection: close`, slow clients,
+  partial writes, idle timeout. Update `Docs/HTTP-SCOPE.md`.
 
 ---
 
