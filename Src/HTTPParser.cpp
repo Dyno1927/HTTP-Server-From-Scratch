@@ -2,6 +2,7 @@
 
 #include <cctype>
 #include <cstring>
+#include <limits>
 #include <utility>
 
 namespace
@@ -121,6 +122,10 @@ void HTTPParser::reset()
     request_ = HTTPRequest{};
     errorReason_.clear();
     headerCount_ = 0;
+    framing_ = Framing::None;
+    contentLength_ = 0;
+    bodyBytesRead_ = 0;
+    chunkRemaining_ = 0;
 }
 
 ParseResult HTTPParser::tryParse()
@@ -241,8 +246,32 @@ ParseResult HTTPParser::tryParse()
             if (end == 0)
             {
                 buffer_.erase(0, 2);
-                state_ = State::Complete;
-                return ParseResult::Complete;
+
+                if (!determineFraming())
+                {
+                    state_ = State::Error;
+                    return ParseResult::Error;
+                }
+
+                if (framing_ == Framing::None)
+                {
+                    state_ = State::Complete;
+                    return ParseResult::Complete;
+                }
+                if (framing_ == Framing::Fixed)
+                {
+                    if (contentLength_ == 0)
+                    {
+                        state_ = State::Complete;
+                        return ParseResult::Complete;
+                    }
+                    state_ = State::BodyFixed;
+                }
+                else // Chunked
+                {
+                    state_ = State::ChunkSize;
+                }
+                continue; // dispatch to the body state in this same feed()
             }
 
             std::string line = buffer_.substr(0, end);
@@ -283,12 +312,189 @@ ParseResult HTTPParser::tryParse()
                 return ParseResult::Error;
             }
 
+            std::string lowerName = toLower(name);
+
+            // duplicate Content-Length = smuggling risk, reject it
+            if (lowerName == "content-length" && request_.headers.find(lowerName) != request_.headers.end())
+            {
+                errorReason_ = "duplicate Content-Length header";
+                state_ = State::Error;
+                return ParseResult::Error;
+            }
+
             // canonicalise name to lowercase for case-insensitive lookup.
-            request_.headers[toLower(name)] = value;
+            request_.headers[lowerName] = value;
             ++headerCount_;
 
             // loop: maybe more headers, or the terminating blank line, is
             // already in buffer_.
+        }
+        else if (state_ == State::BodyFixed)
+        {
+            std::size_t need = contentLength_ - bodyBytesRead_;
+            std::size_t take = std::min(need, buffer_.size());
+
+            request_.body.append(buffer_, 0, take);
+            buffer_.erase(0, take);
+            bodyBytesRead_ += take;
+
+            if (bodyBytesRead_ == contentLength_)
+            {
+                state_ = State::Complete;
+                return ParseResult::Complete;
+            }
+            return ParseResult::Incomplete;
+        }
+        else if (state_ == State::ChunkSize)
+        {
+            std::size_t crlf = buffer_.find("\r\n");
+            if (crlf == std::string::npos)
+            {
+                if (buffer_.size() > MAX_HEADER_SIZE)
+                {
+                    errorReason_ = "chunk size line too long";
+                    state_ = State::Error;
+                    return ParseResult::Error;
+                }
+                return ParseResult::Incomplete;
+            }
+
+            // drop chunk extension (stuff after ';')
+            std::string line = buffer_.substr(0, crlf);
+            std::size_t semi = line.find(';');
+            if (semi != std::string::npos)
+            {
+                line = line.substr(0, semi);
+            }
+            // trim spaces/tabs
+            std::size_t start = 0;
+            while (start < line.size() && (line[start] == ' ' || line[start] == '\t'))
+            {
+                ++start;
+            }
+            std::size_t endpos = line.size();
+            while (endpos > start && (line[endpos - 1] == ' ' || line[endpos - 1] == '\t'))
+            {
+                --endpos;
+            }
+            std::string hex = line.substr(start, endpos - start);
+
+            if (hex.empty())
+            {
+                errorReason_ = "empty chunk size";
+                state_ = State::Error;
+                return ParseResult::Error;
+            }
+
+            std::size_t size = 0;
+            for (char c : hex)
+            {
+                int digit = 0;
+                if (c >= '0' && c <= '9')
+                    digit = c - '0';
+                else if (c >= 'a' && c <= 'f')
+                    digit = c - 'a' + 10;
+                else if (c >= 'A' && c <= 'F')
+                    digit = c - 'A' + 10;
+                else
+                {
+                    errorReason_ = "invalid hex in chunk size";
+                    state_ = State::Error;
+                    return ParseResult::Error;
+                }
+                if (size > (std::numeric_limits<std::size_t>::max() - static_cast<std::size_t>(digit)) / 16)
+                {
+                    errorReason_ = "chunk size too large";
+                    state_ = State::Error;
+                    return ParseResult::Error;
+                }
+                size = size * 16 + static_cast<std::size_t>(digit);
+            }
+
+            buffer_.erase(0, crlf + 2);
+
+            if (size == 0)
+            {
+                state_ = State::ChunkTrailers;
+            }
+            else
+            {
+                if (request_.body.size() + size > MAX_BODY_SIZE)
+                {
+                    errorReason_ = "chunked body exceeds limit";
+                    state_ = State::Error;
+                    return ParseResult::Error;
+                }
+                chunkRemaining_ = size;
+                state_ = State::ChunkData;
+            }
+            continue;
+        }
+        else if (state_ == State::ChunkData)
+        {
+            std::size_t take = std::min(chunkRemaining_, buffer_.size());
+            request_.body.append(buffer_, 0, take);
+            buffer_.erase(0, take);
+            chunkRemaining_ -= take;
+
+            if (chunkRemaining_ > 0)
+            {
+                return ParseResult::Incomplete;
+            }
+            state_ = State::ChunkCRLF;
+            continue;
+        }
+        else if (state_ == State::ChunkCRLF)
+        {
+            if (buffer_.size() < 2)
+            {
+                return ParseResult::Incomplete;
+            }
+            if (buffer_[0] != '\r' || buffer_[1] != '\n')
+            {
+                errorReason_ = "expected CRLF after chunk data";
+                state_ = State::Error;
+                return ParseResult::Error;
+            }
+            buffer_.erase(0, 2);
+            state_ = State::ChunkSize;
+            continue;
+        }
+        else if (state_ == State::ChunkTrailers)
+        {
+            while (true)
+            {
+                std::size_t end = buffer_.find("\r\n");
+                if (end == std::string::npos)
+                {
+                    if (buffer_.size() > MAX_HEADER_SIZE)
+                    {
+                        errorReason_ = "trailers too large";
+                        state_ = State::Error;
+                        return ParseResult::Error;
+                    }
+                    return ParseResult::Incomplete;
+                }
+                if (end == 0)
+                {
+                    buffer_.erase(0, 2);
+                    state_ = State::Complete;
+                    return ParseResult::Complete;
+                }
+                std::string line = buffer_.substr(0, end);
+                buffer_.erase(0, end + 2);
+
+                std::size_t colon = line.find(':');
+                if (colon == std::string::npos || colon == 0)
+                {
+                    errorReason_ = "malformed trailer";
+                    state_ = State::Error;
+                    return ParseResult::Error;
+                }
+                std::string name = toLower(line.substr(0, colon));
+                std::string value = trimOWS(line.substr(colon + 1));
+                request_.headers[name] = value;
+            }
         }
         else if (state_ == State::Complete)
         {
@@ -299,4 +505,81 @@ ParseResult HTTPParser::tryParse()
             return ParseResult::Error;
         }
     }
+}
+
+bool HTTPParser::determineFraming()
+{
+    auto itTE = request_.headers.find("transfer-encoding");
+    auto itCL = request_.headers.find("content-length");
+
+    const bool hasTE = itTE != request_.headers.end();
+    const bool hasCL = itCL != request_.headers.end();
+
+    // both present = ambiguous, just reject
+    if (hasTE && hasCL)
+    {
+        errorReason_ = "conflicting framing headers (both Transfer-Encoding and Content-Length)";
+        return false;
+    }
+
+    if (hasTE)
+    {
+        // only "chunked" for now
+        std::string te = toLower(itTE->second);
+        if (te != "chunked")
+        {
+            errorReason_ = "unsupported transfer-encoding";
+            return false;
+        }
+        framing_ = Framing::Chunked;
+        return true;
+    }
+
+    if (hasCL)
+    {
+        if (!parseContentLength(itCL->second))
+        {
+            return false;
+        }
+        framing_ = Framing::Fixed;
+        return true;
+    }
+
+    framing_ = Framing::None; // request with no body
+    return true;
+}
+
+bool HTTPParser::parseContentLength(const std::string &value)
+{
+    if (value.empty())
+    {
+        errorReason_ = "empty Content-Length";
+        return false;
+    }
+    for (char c : value)
+    {
+        if (std::isdigit(static_cast<unsigned char>(c)) == 0)
+        {
+            errorReason_ = "invalid Content-Length";
+            return false;
+        }
+    }
+    // parse with overflow check
+    std::size_t n = 0;
+    for (char c : value)
+    {
+        if (n > (std::numeric_limits<std::size_t>::max() - static_cast<std::size_t>(c - '0')) / 10)
+        {
+            errorReason_ = "Content-Length too large";
+            return false;
+        }
+        n = n * 10 + static_cast<std::size_t>(c - '0');
+    }
+    if (n > MAX_BODY_SIZE)
+    {
+        errorReason_ = "Content-Length exceeds body limit";
+        return false;
+    }
+    contentLength_ = n;
+    return true;
 }

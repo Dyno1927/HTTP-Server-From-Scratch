@@ -85,6 +85,124 @@ int main()
         CHECK(p.feed("GET  HTTP/1.1\r\nHost: x\r\n\r\n") == ParseResult::Error);
     }
 
+    // 9. fixed body, zero length
+    {
+        HTTPParser p;
+        CHECK(p.feed("POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n") == ParseResult::Complete);
+        HTTPRequest r = p.takeRequest();
+        CHECK(r.body.empty());
+    }
+
+    // 10. fixed body split across feeds
+    {
+        HTTPParser p;
+        CHECK(p.feed("POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nhel") == ParseResult::Incomplete);
+        CHECK(p.feed("lo") == ParseResult::Complete);
+        HTTPRequest r = p.takeRequest();
+        CHECK(r.body == "hello");
+    }
+
+    // 11. fixed body over limit
+    {
+        HTTPParser p;
+        std::string req = "POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 9999999\r\n\r\n";
+        CHECK(p.feed(req) == ParseResult::Error);
+    }
+
+    // 12. conflicting CL + TE
+    {
+        HTTPParser p;
+        std::string req = "POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\nhello";
+        CHECK(p.feed(req) == ParseResult::Error);
+    }
+
+    // 13. duplicate Content-Length
+    {
+        HTTPParser p;
+        std::string req = "POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 3\r\nContent-Length: 5\r\n\r\nabc";
+        CHECK(p.feed(req) == ParseResult::Error);
+    }
+
+    // 14. client closes before full body -> stays Incomplete
+    {
+        HTTPParser p;
+        CHECK(p.feed("POST /x HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\nab") == ParseResult::Incomplete);
+        // peer closes: feed nothing more; parser still Incomplete
+        CHECK(p.feed("") == ParseResult::Incomplete);
+    }
+
+    // 15. chunked single chunk
+    {
+        HTTPParser p;
+        std::string req = "POST /x HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
+        CHECK(p.feed(req) == ParseResult::Complete);
+        HTTPRequest r = p.takeRequest();
+        CHECK(r.body == "hello");
+    }
+
+    // 16. chunked multiple chunks
+    {
+        HTTPParser p;
+        std::string req =
+            "POST /x HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
+        CHECK(p.feed(req) == ParseResult::Complete);
+        HTTPRequest r = p.takeRequest();
+        CHECK(r.body == "hello world");
+    }
+
+    // 17. chunked with trailers
+    {
+        HTTPParser p;
+        std::string req = "POST /x HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: "
+                          "chunked\r\n\r\n5\r\nhello\r\n0\r\nX-Trailer: yes\r\n\r\n";
+        CHECK(p.feed(req) == ParseResult::Complete);
+        HTTPRequest r = p.takeRequest();
+        CHECK(r.body == "hello");
+        CHECK(r.headers.at("x-trailer") == "yes");
+    }
+
+    // 18. chunked fragmented
+    {
+        HTTPParser p;
+        CHECK(p.feed("POST /x HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhel") ==
+              ParseResult::Incomplete);
+        CHECK(p.feed("lo\r\n0\r\n\r\n") == ParseResult::Complete);
+        HTTPRequest r = p.takeRequest();
+        CHECK(r.body == "hello");
+    }
+
+    // 19. chunked malformed hex
+    {
+        HTTPParser p;
+        std::string req = "POST /x HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\nZZ\r\nhello\r\n0\r\n\r\n";
+        CHECK(p.feed(req) == ParseResult::Error);
+    }
+
+    // 20. chunked missing terminator stays incomplete
+    {
+        HTTPParser p;
+        std::string req = "POST /x HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n";
+        CHECK(p.feed(req) == ParseResult::Incomplete);
+    }
+
+    // 21. GET with no framing -> empty body
+    {
+        HTTPParser p;
+        CHECK(p.feed("GET / HTTP/1.1\r\nHost: x\r\n\r\n") == ParseResult::Complete);
+        HTTPRequest r = p.takeRequest();
+        CHECK(r.body.empty());
+    }
+
+    // 22. chunked body over limit
+    {
+        HTTPParser p;
+        // 1 MiB + 1 byte in one chunk
+        std::string chunk(1048577, 'a');
+        std::string req = "POST /x HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n";
+        req += "100001\r\n" + chunk + "\r\n0\r\n\r\n";
+        CHECK(p.feed(req) == ParseResult::Error);
+    }
+
     if (failures == 0)
     {
         std::cout << "all parser tests passed\n";
