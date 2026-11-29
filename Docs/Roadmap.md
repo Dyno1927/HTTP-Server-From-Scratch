@@ -790,8 +790,8 @@ These are potential future directions, not commitments.
 
 ## 12. Immediate Next Steps
 
-Phases 1, 2, 3, 4 and 5 are complete and tagged (`phase-1`..`phase-5`).
-The next milestone is **Phase 6 — Connection Management and Keep-Alive**.
+Phases 1, 2, 3, 4, 5 and 6 are complete and tagged (`phase-1`..`phase-6`).
+The next milestone is **Phase 7 — Static Files and Practical Server Features**.
 
 ### Step 1 — Connection state machine
 * Read -> parse -> respond -> (close or reuse). Handle partial I/O on both

@@ -9,6 +9,50 @@
 #include <iostream>
 #include <unistd.h>
 
+namespace
+{
+// lower-case copy of a string (for header value comparison)
+std::string toLowerCopy(std::string s)
+{
+    for (char &c : s)
+    {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return s;
+}
+} // namespace
+
+bool TCPServer::sendAll(int fd, const std::string &data)
+{
+    std::size_t off = 0;
+    while (off < data.size())
+    {
+        ssize_t w = send(fd, data.c_str() + off, data.size() - off, MSG_NOSIGNAL);
+        if (w < 0)
+        {
+            if (errno == EINTR)
+                continue;
+            return false;
+        }
+        if (w == 0)
+            return false;
+        off += static_cast<std::size_t>(w);
+    }
+    return true;
+}
+
+bool TCPServer::shouldKeepAlive(const HTTPRequest &req)
+{
+    std::string conn;
+    auto it = req.headers.find("connection");
+    if (it != req.headers.end())
+        conn = toLowerCopy(it->second);
+
+    if (req.version == "HTTP/1.0")
+        return conn == "keep-alive";
+    return conn != "close";
+}
+
 TCPServer::TCPServer() : serverFd(-1)
 {
     setupRoutes();
@@ -50,9 +94,7 @@ void TCPServer::setupRoutes()
                     for (const auto &kv : store_)
                     {
                         if (!first)
-                        {
                             body += ",";
-                        }
                         first = false;
                         body += "{\"id\":" + std::to_string(kv.second.id) + ",\"name\":\"" + kv.second.name + "\"}";
                     }
@@ -115,7 +157,6 @@ void TCPServer::setupRoutes()
                 });
 }
 
-// open a TCP socket. AF_INET = IPv4, SOCK_STREAM = TCP.
 bool TCPServer::createSocket()
 {
     serverFd = socket(AF_INET, SOCK_STREAM, 0);
@@ -127,7 +168,6 @@ bool TCPServer::createSocket()
     return true;
 }
 
-// SO_REUSEADDR so a fast restart doesn't die with "Address already in use".
 bool TCPServer::setReuseAddr()
 {
     int opt = 1;
@@ -139,13 +179,12 @@ bool TCPServer::setReuseAddr()
     return true;
 }
 
-// bind to 127.0.0.1:port. loopback only - don't expose half-baked servers.
 bool TCPServer::bindTo(int port)
 {
-    sockaddr_in addr{};                            // zeroed out
-    addr.sin_family = AF_INET;                     // IPv4
-    addr.sin_port = htons(port);                   // host -> network byte order
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK); // 127.0.0.1
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
     if (bind(serverFd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0)
     {
@@ -155,7 +194,6 @@ bool TCPServer::bindTo(int port)
     return true;
 }
 
-// mark it listening. backlog = how many connections can queue up.
 bool TCPServer::listenOn(int backlog)
 {
     if (listen(serverFd, backlog) < 0)
@@ -166,135 +204,103 @@ bool TCPServer::listenOn(int backlog)
     return true;
 }
 
-// accept one client, hand back its fd (or -1 on error).
 int TCPServer::acceptClient()
 {
     int clientFd = accept(serverFd, nullptr, nullptr);
     if (clientFd < 0)
     {
         if (errno != EINTR)
-        {
             perror("accept");
-        }
         return -1;
     }
     return clientFd;
 }
 
-// handle one connection end to end: read -> parse -> respond -> close.
 void TCPServer::handleClient(int clientFd)
 {
-    HTTPParser parser;
-    HTTPResponse response;
-    ParseResult result = ParseResult::Incomplete;
+    ++activeConnections_;
 
-    // read loop: keep recv'ing until the parser is Complete or Error, or the
-    // peer closes (n == 0), or a real socket error happens.
-    char buffer[4096];
+    // idle timeout on both directions
+    timeval tv{IDLE_TIMEOUT_SEC, 0};
+    setsockopt(clientFd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(clientFd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+    HTTPParser parser;
+
     while (true)
     {
-        ssize_t bytesRead = recv(clientFd, buffer, sizeof(buffer), 0);
+        // drive any bytes already buffered (pipelined leftovers, or empty)
+        ParseResult result = parser.feed(std::string{});
 
-        if (bytesRead > 0)
-        {
-            result = parser.feed(buffer, static_cast<std::size_t>(bytesRead));
-
-            if (result == ParseResult::Complete)
-            {
-                break; // request fully parsed
-            }
-            if (result == ParseResult::Error)
-            {
-                break; // malformed
-            }
-            // Incomplete: loop and recv again
-        }
-        else if (bytesRead == 0)
-        {
-            // peer closed the connection
-            break;
-        }
-        else // bytesRead < 0
-        {
-            if (errno == EINTR)
-            {
-                continue; // interrupted, retry
-            }
-            std::cerr << "recv: " << std::strerror(errno) << "\n";
-            close(clientFd);
-            return; // no response on a hard socket error
-        }
-    }
-
-    // build the response from the parse outcome
-    if (result == ParseResult::Complete)
-    {
-        HTTPRequest request = parser.takeRequest();
-        std::cout << request.method << " " << request.target << " " << request.version << std::endl;
-
-        response = router_.handle(request);
-    }
-    else
-    {
         if (result == ParseResult::Error)
         {
-            std::cout << "parse error: " << parser.errorReason() << std::endl;
-        }
-        else
-        {
-            std::cout << "incomplete request (client closed early)" << std::endl;
+            HTTPResponse r;
+            r.statusCode = 400;
+            r.reason = "Bad Request";
+            r.body = "Bad Request\n";
+            r.headers["Content-Type"] = "text/plain";
+            r.headers["Content-Length"] = std::to_string(r.body.size());
+            r.headers["Connection"] = "close";
+            sendAll(clientFd, r.toString());
+            break;
         }
 
-        response.statusCode = 400;
-        response.reason = "Bad Request";
-        response.body = "Bad Request\n";
-        response.headers["Content-Type"] = "text/plain";
-        response.headers["Content-Length"] = std::to_string(response.body.size());
-        response.headers["Connection"] = "close";
-    }
-
-    // send loop: send() may write fewer bytes than requested, so advance an
-    // offset until the whole serialized response is on the wire.
-    std::string serialized = response.toString();
-    std::size_t offset = 0;
-    while (offset < serialized.size())
-    {
-        ssize_t bytesWritten = send(clientFd, serialized.c_str() + offset, serialized.size() - offset, 0);
-        if (bytesWritten < 0)
+        if (result == ParseResult::Incomplete)
         {
-            if (errno == EINTR)
+            char buffer[4096];
+            ssize_t bytesRead = recv(clientFd, buffer, sizeof(buffer), 0);
+
+            if (bytesRead > 0)
             {
+                parser.feed(buffer, static_cast<std::size_t>(bytesRead));
                 continue;
             }
-            std::cerr << "send: " << std::strerror(errno) << "\n";
+            if (bytesRead == 0)
+                break; // peer closed
+            if (errno == EINTR)
+                continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK)
+                break; // idle timeout
+            std::cerr << "recv: " << std::strerror(errno) << "\n";
             break;
         }
-        if (bytesWritten == 0)
-        {
+
+        // Complete: handle one request, then maybe loop for the next
+        HTTPRequest request = parser.takeRequest();
+        std::cout << request.method << " " << request.target << " " << request.version << "\n";
+
+        bool keepAlive = shouldKeepAlive(request);
+
+        HTTPResponse response = router_.handle(request);
+        // server decides connection policy, overriding handler-set value
+        response.headers["Connection"] = keepAlive ? "keep-alive" : "close";
+
+        if (!sendAll(clientFd, response.toString()))
             break;
-        }
-        offset += static_cast<std::size_t>(bytesWritten);
+        if (!keepAlive)
+            break;
     }
 
-    close(clientFd); // every path, no fd leaks
+    --activeConnections_;
+    close(clientFd);
 }
 
-// accept -> handle -> repeat. loops forever.
 void TCPServer::run()
 {
     while (true)
     {
         int clientFd = acceptClient();
         if (clientFd < 0)
+            continue;
+        if (activeConnections_ >= MAX_CONNECTIONS)
         {
-            continue; // accept failed, try again
+            close(clientFd);
+            continue;
         }
-
         handleClient(clientFd);
     }
 }
 
-// close the listener if open. safe to call twice.
 void TCPServer::stop()
 {
     if (serverFd >= 0)
