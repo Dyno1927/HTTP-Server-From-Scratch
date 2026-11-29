@@ -203,6 +203,20 @@ int main()
         CHECK(p.feed(req) == ParseResult::Error);
     }
 
+    // 23. pipelining: two requests in one buffer, takeRequest keeps leftovers
+    {
+        HTTPParser p;
+        std::string two = "GET /a HTTP/1.1\r\nHost: x\r\n\r\nGET /b HTTP/1.1\r\nHost: y\r\n\r\n";
+        CHECK(p.feed(two) == ParseResult::Complete);
+        HTTPRequest r1 = p.takeRequest();
+        CHECK(r1.target == "/a");
+        // second request should be parseable from preserved leftovers
+        CHECK(p.feed("") == ParseResult::Complete);
+        HTTPRequest r2 = p.takeRequest();
+        CHECK(r2.target == "/b");
+        CHECK(r2.headers.at("host") == "y");
+    }
+
     if (failures == 0)
     {
         std::cout << "all parser tests passed\n";

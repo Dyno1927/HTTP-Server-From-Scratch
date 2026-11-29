@@ -1,7 +1,8 @@
 # HTTP Scope — what this server implements
 
-Current phase: **Phase 5 (correct HTTP message framing)**. Everything below is
-what the code in `Src/` actually does today. Planned features are not listed here.
+Current phase: **Phase 6 (connection management and keep-alive)**. Everything
+below is what the code in `Src/` actually does today. Planned features are not
+listed here.
 
 ## Implemented
 
@@ -22,25 +23,30 @@ what the code in `Src/` actually does today. Planned features are not listed her
   `/api/items`, `/api/items/{id}`; unknown path -> 404, known path with wrong
   method -> 405.
 - Correct framing: status line, headers, blank line, body; `Content-Length`
-  matches body size; `Connection: close`.
+  matches body size.
 - Request bodies: `Content-Length` (fixed) and `Transfer-Encoding: chunked`
   (decoded). Framing chosen per request; conflicting or ambiguous framing
   (both headers, duplicate `Content-Length`, unsupported coding) is rejected.
 - Body size cap (1 MiB); chunked body cap enforced across chunks.
 - Trailers parsed after the final chunk.
+- Connection management: persistent connections (keep-alive) by default for
+  `HTTP/1.1`; `Connection: close` and `HTTP/1.0` default to close. Multiple
+  requests on one TCP connection supported.
+- Request pipelining: leftover bytes after a complete request are preserved and
+  parsed as the next request.
+- Read/write/idle timeouts (30s) via `SO_RCVTIMEO`/`SO_SNDTIMEO`.
+- Connection count cap (128) enforced in the accept loop.
+- Client disconnects (`recv` returning 0, `send` failures) handled without
+  crashing or leaking file descriptors.
 
 ## Not implemented yet
 
-- Keep-alive / persistent connections (Phase 6).
-- Request pipelining (Phase 6).
 - Concurrency (Phase 10).
 - Static files, TLS, HTTP/2, WebSockets (later phases).
 
 ## Known limitations
 
-- One client at a time; a slow client blocks everyone.
-- No timeouts; a client that sends bytes slowly can hold a connection open.
-- Leftover bytes after a complete request are discarded (no pipelining yet).
-- `HTTP/1.0` is accepted but treated like `HTTP/1.1` (no version-specific
-  behaviour yet).
+- One client at a time; a slow client blocks everyone (no concurrency yet).
+- `HTTP/1.0` keep-alive is honoured only when explicitly requested
+  (`Connection: keep-alive`); `HTTP/1.1` keep-alive is the default.
 - Error responses are generic; no detail is echoed back to the client.

@@ -24,11 +24,21 @@ class TCPServer
 
     Router router_;
 
+    static constexpr int MAX_CONNECTIONS = 128;
+    static constexpr int IDLE_TIMEOUT_SEC = 30;
+    int activeConnections_ = 0;
+
     // handle one accepted connection end to end: read, parse, respond, close.
     void handleClient(int clientFd);
 
     // seed store_ and register routes. called from the constructor.
     void setupRoutes();
+
+    // return false on partial/failed send
+    bool sendAll(int fd, const std::string &data);
+
+    // keep-alive decision from request
+    static bool shouldKeepAlive(const HTTPRequest &req);
 
   public:
     TCPServer();

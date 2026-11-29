@@ -103,10 +103,14 @@ ParseResult HTTPParser::feed(const std::string &data)
 
 HTTPRequest HTTPParser::takeRequest()
 {
-    // move the parsed request out and reset so the parser is ready for the
-    // next request on the same connection (keep-alive, Phase 6).
+    // move the parsed request out, but keep any bytes that arrived after this
+    // request's boundary (pipelining) so the next request can be parsed.
     HTTPRequest out = std::move(request_);
-    reset();
+
+    std::string leftover = std::move(buffer_);
+    reset();                 // clears state, request_, framing, etc. (also buffer_)
+    buffer_ = std::move(leftover); // restore trailing bytes
+
     return out;
 }
 
