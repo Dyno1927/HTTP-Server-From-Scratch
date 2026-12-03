@@ -1,6 +1,6 @@
 # HTTP Scope — what this server implements
 
-Current phase: **Phase 6 (connection management and keep-alive)**. Everything
+Current phase: **Phase 7 (static files and practical server features)**. Everything
 below is what the code in `Src/` actually does today. Planned features are not
 listed here.
 
@@ -38,11 +38,15 @@ listed here.
 - Connection count cap (128) enforced in the accept loop.
 - Client disconnects (`recv` returning 0, `send` failures) handled without
   crashing or leaking file descriptors.
+- Static file serving (optional): `StaticFileHandler` serves GET requests from a
+  configured root; query/fragment stripped, percent-decoded, traversal blocked,
+  directory `/` maps to `index.html`. Bounded read (1 MiB max). MIME mapped by
+  extension with `application/octet-stream` fallback.
 
 ## Not implemented yet
 
 - Concurrency (Phase 10).
-- Static files, TLS, HTTP/2, WebSockets (later phases).
+- TLS, HTTP/2, WebSockets (later phases).
 
 ## Known limitations
 
@@ -50,3 +54,5 @@ listed here.
 - `HTTP/1.0` keep-alive is honoured only when explicitly requested
   (`Connection: keep-alive`); `HTTP/1.1` keep-alive is the default.
 - Error responses are generic; no detail is echoed back to the client.
+- Static files: GET only, no true streaming (whole file read into memory, capped
+  at 1 MiB), no cache/ETag/Range support, limited MIME map.

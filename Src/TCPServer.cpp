@@ -53,7 +53,7 @@ bool TCPServer::shouldKeepAlive(const HTTPRequest &req)
     return conn != "close";
 }
 
-TCPServer::TCPServer() : serverFd(-1)
+TCPServer::TCPServer() : serverFd(-1), staticFiles_("")
 {
     setupRoutes();
 }
@@ -272,6 +272,9 @@ void TCPServer::handleClient(int clientFd)
         bool keepAlive = shouldKeepAlive(request);
 
         HTTPResponse response = router_.handle(request);
+        if (response.statusCode == 404 && staticFiles_.enabled())
+            response = staticFiles_.serve(request);
+
         // server decides connection policy, overriding handler-set value
         response.headers["Connection"] = keepAlive ? "keep-alive" : "close";
 
@@ -308,4 +311,9 @@ void TCPServer::stop()
         close(serverFd);
         serverFd = -1;
     }
+}
+
+void TCPServer::setStaticRoot(const std::string &rootDir)
+{
+    staticFiles_ = StaticFileHandler(rootDir);
 }

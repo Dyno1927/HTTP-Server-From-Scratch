@@ -32,6 +32,10 @@ Build/ParserTests: Tests/ParserTests.cpp Src/HTTPParser.cpp | Build
 Build/RouterTests: Tests/RouterTests.cpp Src/Router.cpp Src/HTTPResponse.cpp Src/HTTPParser.cpp | Build
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
+# static file handler tests
+Build/StaticFileHandlerTests: Tests/StaticFileHandlerTests.cpp Src/StaticFileHandler.cpp Src/HTTPResponse.cpp | Build
+	$(CXX) $(CXXFLAGS) -o $@ $^
+
 san:
 	$(MAKE) clean
 	$(MAKE) CXXFLAGS="$(CXXFLAGS) $(SAN)" all

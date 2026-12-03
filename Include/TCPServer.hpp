@@ -7,6 +7,7 @@
 
 #include "Item.hpp"
 #include "Router.hpp"
+#include "StaticFileHandler.hpp"
 
 #include <map>
 
@@ -23,6 +24,7 @@ class TCPServer
     std::map<int, Item> store_;
 
     Router router_;
+    StaticFileHandler staticFiles_;
 
     static constexpr int MAX_CONNECTIONS = 128;
     static constexpr int IDLE_TIMEOUT_SEC = 30;
@@ -51,6 +53,7 @@ class TCPServer
     int acceptClient();                     // accept() one client
     void run();                             // blocking accept loop
     void stop();                            // close() the listener
+    void setStaticRoot(const std::string &rootDir); // enable static file serving
 };
 
 #endif

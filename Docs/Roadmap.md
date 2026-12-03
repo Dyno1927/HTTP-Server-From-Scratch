@@ -790,8 +790,8 @@ These are potential future directions, not commitments.
 
 ## 12. Immediate Next Steps
 
-Phases 1, 2, 3, 4, 5 and 6 are complete and tagged (`phase-1`..`phase-6`).
-The next milestone is **Phase 7 — Static Files and Practical Server Features**.
+Phases 1, 2, 3, 4, 5, 6 and 7 are complete and tagged (`phase-1`..`phase-7`).
+The next milestone is **Phase 8 — Testing and Security Hardening**.
 
 ### Step 1 — Connection state machine
 * Read -> parse -> respond -> (close or reuse). Handle partial I/O on both
