@@ -108,7 +108,7 @@ HTTPRequest HTTPParser::takeRequest()
     HTTPRequest out = std::move(request_);
 
     std::string leftover = std::move(buffer_);
-    reset();                 // clears state, request_, framing, etc. (also buffer_)
+    reset();                       // clears state, request_, framing, etc. (also buffer_)
     buffer_ = std::move(leftover); // restore trailing bytes
 
     return out;
