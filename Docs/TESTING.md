@@ -6,8 +6,8 @@
 make test
 ```
 
-Builds `Build/ParserTests` from `Tests/ParserTests.cpp` + `Src/HTTPParser.cpp`
-and runs it. Returns non-zero on any failure.
+Builds and runs all unit tests in `Tests/` (parser, router, static file handler).
+Returns non-zero on any failure.
 
 ## Sanitizers
 

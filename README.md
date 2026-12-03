@@ -64,16 +64,15 @@ sanitizer-clean.
 
 ## Status
 
-Phase 6 complete. Persistent connections (keep-alive) by default for
-HTTP/1.1, `Connection: close` and HTTP/1.0 default to close, request
-pipelining, read/write/idle timeouts, connection cap, and clean client
-disconnect handling. Builds clean on both Clang and GCC, sanitizer-clean
-(ASan + UBSan).
+Phase 7 complete. Optional static-file serving: GET from a configured root,
+query/fragment stripped, percent-decoding, traversal blocked, directory
+index.html, bounded read (1 MiB), MIME by extension. Builds clean on both
+Clang and GCC, sanitizer-clean (ASan + UBSan).
 
 Previous phases: Phase 1 (TCP listener), Phase 2 (valid HTTP response),
 Phase 3 (request parsing), Phase 4 (first REST API), Phase 5 (correct
-HTTP message framing) are tagged `phase-1`..`phase-5`. Next up: Phase 7
-(static files and practical server features).
+HTTP message framing), Phase 6 (connection management and keep-alive) are
+tagged `phase-1`..`phase-6`. Next up: Phase 8 (testing and security hardening).
 
 ## License
 
