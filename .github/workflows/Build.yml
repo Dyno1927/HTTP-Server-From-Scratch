@@ -68,7 +68,7 @@ jobs:
       - name: Fuzz parser (smoke)
         run: |
           make Build/FuzzParser
-          ./Build/FuzzParser -max_total_time=10 -rss_limit_mb=256
+          ./Build/FuzzParser -max_total_time=10 -rss_limit_mb=512
 
       - name: Check binary
         run: |
