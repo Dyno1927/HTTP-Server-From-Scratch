@@ -127,6 +127,25 @@ int main()
         CHECK(r.body == "hello");
     }
 
+    // 10. malformed percent-encoding rejected
+    {
+        HTTPRequest req;
+        req.method = "GET";
+        req.target = "/bad%2G.txt";
+        HTTPResponse r = h.serve(req);
+        CHECK(r.statusCode == 400);
+    }
+
+    // 11. oversized file rejected
+    {
+        writeFile(root / "big.bin", std::string(1024 * 1024 + 1, 'a'));
+        HTTPRequest req;
+        req.method = "GET";
+        req.target = "/big.bin";
+        HTTPResponse r = h.serve(req);
+        CHECK(r.statusCode == 413);
+    }
+
     fs::remove_all(root);
 
     if (failures == 0)

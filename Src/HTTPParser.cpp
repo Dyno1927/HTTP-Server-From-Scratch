@@ -210,7 +210,7 @@ ParseResult HTTPParser::tryParse()
             for (char c : target)
             {
                 unsigned char uc = static_cast<unsigned char>(c);
-                if (uc < 0x20 || uc == 0x7F)
+                if (uc < 0x20 || uc == 0x7F) // control chars (0x00-0x1F) and DEL (0x7F)
                 {
                     errorReason_ = "invalid character in request target";
                     state_ = State::Error;
@@ -298,6 +298,18 @@ ParseResult HTTPParser::tryParse()
                 errorReason_ = "invalid header name";
                 state_ = State::Error;
                 return ParseResult::Error;
+            }
+
+            // header values must not contain control chars (allow HTAB)
+            for (char c : value)
+            {
+                unsigned char uc = static_cast<unsigned char>(c);
+                if ((uc < 0x20 && uc != '\t') || uc == 0x7F)
+                {
+                    errorReason_ = "invalid header value";
+                    state_ = State::Error;
+                    return ParseResult::Error;
+                }
             }
 
             // per-header size cap.
@@ -497,6 +509,23 @@ ParseResult HTTPParser::tryParse()
                 }
                 std::string name = toLower(line.substr(0, colon));
                 std::string value = trimOWS(line.substr(colon + 1));
+
+                if (!isToken(name))
+                {
+                    errorReason_ = "invalid trailer name";
+                    state_ = State::Error;
+                    return ParseResult::Error;
+                }
+                for (char c : value)
+                {
+                    unsigned char uc = static_cast<unsigned char>(c);
+                    if ((uc < 0x20 && uc != '\t') || uc == 0x7F)
+                    {
+                        errorReason_ = "invalid trailer value";
+                        state_ = State::Error;
+                        return ParseResult::Error;
+                    }
+                }
                 request_.headers[name] = value;
             }
         }

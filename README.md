@@ -64,15 +64,16 @@ sanitizer-clean.
 
 ## Status
 
-Phase 7 complete. Optional static-file serving: GET from a configured root,
-query/fragment stripped, percent-decoding, traversal blocked, directory
-index.html, bounded read (1 MiB), MIME by extension. Builds clean on both
-Clang and GCC, sanitizer-clean (ASan + UBSan).
+Phase 8 hardening pass done. Parser rejects invalid header/trailer control chars,
+more regression tests added (parser/response/static), libFuzzer smoke target for
+the parser, CI runs sanitizer tests + fuzz smoke. Builds clean on both Clang and
+GCC, sanitizer-clean (ASan + UBSan).
 
 Previous phases: Phase 1 (TCP listener), Phase 2 (valid HTTP response),
 Phase 3 (request parsing), Phase 4 (first REST API), Phase 5 (correct
-HTTP message framing), Phase 6 (connection management and keep-alive) are
-tagged `phase-1`..`phase-6`. Next up: Phase 8 (testing and security hardening).
+HTTP message framing), Phase 6 (connection management and keep-alive),
+Phase 7 (static files) are tagged `phase-1`..`phase-7`. Next up: Phase 9
+(reusable C++ library API).
 
 ## License
 

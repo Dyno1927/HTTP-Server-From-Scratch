@@ -27,6 +27,8 @@ listed here.
 - Request bodies: `Content-Length` (fixed) and `Transfer-Encoding: chunked`
   (decoded). Framing chosen per request; conflicting or ambiguous framing
   (both headers, duplicate `Content-Length`, unsupported coding) is rejected.
+- Basic hardening: invalid header/trailer names or control chars in header/trailer
+  values are rejected.
 - Body size cap (1 MiB); chunked body cap enforced across chunks.
 - Trailers parsed after the final chunk.
 - Connection management: persistent connections (keep-alive) by default for

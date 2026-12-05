@@ -17,6 +17,13 @@ make clean
 make CXX=clang++ CXXFLAGS="-std=c++20 -Wall -Wextra -g -O0 -IInclude -fsanitize=address,undefined" test
 ```
 
+## Fuzzing (parser)
+
+```sh
+make Build/FuzzParser
+./Build/FuzzParser -max_total_time=30 -rss_limit_mb=256
+```
+
 ## Manual / protocol tests
 
 Start the server with `make run`, then in another terminal:

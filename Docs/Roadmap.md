@@ -790,8 +790,8 @@ These are potential future directions, not commitments.
 
 ## 12. Immediate Next Steps
 
-Phases 1, 2, 3, 4, 5, 6 and 7 are complete and tagged (`phase-1`..`phase-7`).
-The next milestone is **Phase 8 — Testing and Security Hardening**.
+Phases 1, 2, 3, 4, 5, 6, 7 and 8 are complete and tagged (`phase-1`..`phase-8`).
+The next milestone is **Phase 9 — Reusable C++ Library API**.
 
 ### Step 1 — Connection state machine
 * Read -> parse -> respond -> (close or reuse). Handle partial I/O on both
