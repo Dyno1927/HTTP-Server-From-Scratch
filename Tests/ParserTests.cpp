@@ -217,6 +217,29 @@ int main()
         CHECK(r2.headers.at("host") == "y");
     }
 
+    // 24. NUL/control char in target rejected
+    {
+        HTTPParser p;
+        std::string req = "GET /bad";
+        req.push_back('\0');
+        req += "path HTTP/1.1\r\nHost: x\r\n\r\n";
+        CHECK(p.feed(req) == ParseResult::Error);
+    }
+
+    // 25. header value with CR rejected
+    {
+        HTTPParser p;
+        std::string req = "GET / HTTP/1.1\r\nHost: x\r\nX-Bad: hello\rworld\r\n\r\n";
+        CHECK(p.feed(req) == ParseResult::Error);
+    }
+
+    // 26. trailer with invalid name rejected
+    {
+        HTTPParser p;
+        std::string req = "POST /x HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nBad Header: x\r\n\r\n";
+        CHECK(p.feed(req) == ParseResult::Error);
+    }
+
     if (failures == 0)
     {
         std::cout << "all parser tests passed\n";

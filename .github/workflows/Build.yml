@@ -65,6 +65,11 @@ jobs:
       - name: Run tests with sanitizers
         run: make CXX=clang++ CXXFLAGS="-std=c++20 -Wall -Wextra -g -O0 -IInclude -fsanitize=address,undefined" test
 
+      - name: Fuzz parser (smoke)
+        run: |
+          make Build/FuzzParser
+          ./Build/FuzzParser -max_total_time=10 -rss_limit_mb=256
+
       - name: Check binary
         run: |
           if [ -f Build/Server ]; then

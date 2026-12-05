@@ -20,7 +20,7 @@ run: Build/Server
 	./Build/Server
 
 # parser unit tests. compiles Tests/*.cpp against the parser implementation.
-TESTS := $(patsubst Tests/%.cpp,Build/%,$(wildcard Tests/*.cpp))
+TESTS := $(filter-out Build/FuzzParser,$(patsubst Tests/%.cpp,Build/%,$(wildcard Tests/*.cpp)))
 
 test: $(TESTS)
 	@for t in $(TESTS); do echo "== $$t =="; ./$$t || exit 1; done
@@ -35,6 +35,17 @@ Build/RouterTests: Tests/RouterTests.cpp Src/Router.cpp Src/HTTPResponse.cpp Src
 # static file handler tests
 Build/StaticFileHandlerTests: Tests/StaticFileHandlerTests.cpp Src/StaticFileHandler.cpp Src/HTTPResponse.cpp | Build
 	$(CXX) $(CXXFLAGS) -o $@ $^
+
+# response serialization tests
+Build/ResponseTests: Tests/ResponseTests.cpp Src/HTTPResponse.cpp | Build
+	$(CXX) $(CXXFLAGS) -o $@ $^
+
+# libFuzzer smoke target (manual)
+fuzz: Build/FuzzParser
+	./Build/FuzzParser -max_total_time=30 -rss_limit_mb=256
+
+Build/FuzzParser: Tests/FuzzParser.cpp Src/HTTPParser.cpp | Build
+	clang++ -std=c++20 -g -O1 -IInclude -fsanitize=fuzzer,address,undefined -o $@ $^
 
 san:
 	$(MAKE) clean
