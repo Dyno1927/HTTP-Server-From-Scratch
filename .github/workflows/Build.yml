@@ -78,3 +78,45 @@ jobs:
           else
             echo "No sources in Src/ yet - nothing to link."
           fi
+
+  cmake:
+    name: cmake
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake
+
+      - name: Configure
+        run: cmake -S . -B Build/cmake -DCMAKE_INSTALL_PREFIX=$PWD/Build/install
+
+      - name: Build
+        run: cmake --build Build/cmake -j4
+
+      - name: Test
+        run: ctest --test-dir Build/cmake --output-on-failure
+
+      - name: Install
+        run: cmake --install Build/cmake
+
+      - name: Consume installed package
+        run: |
+          cmake -S Tests/Consume -B Build/consume -DCMAKE_PREFIX_PATH=$PWD/Build/install
+          cmake --build Build/consume -j4
+          ./Build/consume/consume_main
+
+  docker:
+    name: docker
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t http-server-from-scratch:ci .

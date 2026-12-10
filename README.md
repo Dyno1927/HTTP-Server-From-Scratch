@@ -15,15 +15,17 @@ already speaks HTTP for me..
 ## Layout
 
 ```
-.github/    workflows
-Build/      compiler output (gitignored, created by make)
-Docs/
-Include/    headers
-Src/        implementation
-Tests/      unit tests
-.gitignored
-LICENSE     MIT
-Makefile    build + run + san + tests
+.github/     workflows + templates
+CMake/       CMake package config
+Build/       build output (gitignored, created by make/cmake)
+Docs/        scope, roadmap, testing, security
+Examples/    small apps using the public library API
+Include/     public headers (`Include/http/`) + internal/compat headers
+Src/         library implementation + demo main
+Tests/       unit tests + CMake consume smoke test
+Dockerfile   container build/run
+LICENSE      MIT
+Makefile     build + run + san + tests
 README
 ```
 
@@ -46,6 +48,44 @@ If GCC is the only compiler you have, `make CXX=g++` works too (and
 
 Check ./Docs/TESTING.md 8080
 
+## Docker
+
+```sh
+docker build -t http-server-from-scratch .
+docker run --rm -p 8080:8080 http-server-from-scratch
+```
+
+The container runs the demo server (`HOST=0.0.0.0`, `PORT=8080`).
+
+## Use it as a library (CMake)
+
+```sh
+cmake -S . -B Build/cmake -DCMAKE_INSTALL_PREFIX=$PWD/Build/install
+cmake --build Build/cmake -j4
+cmake --install Build/cmake
+cmake -S Tests/Consume -B Build/consume -DCMAKE_PREFIX_PATH=$PWD/Build/install
+cmake --build Build/consume -j4
+```
+
+```cpp
+#include "http/Server.hpp"
+
+int main() {
+    http::Server server({.host = "127.0.0.1", .port = 8080});
+    server.route("GET", "/health", [](const http::Request &) {
+        http::Response r;
+        r.statusCode = 200;
+        r.reason = "OK";
+        r.body = "{"status":"ok"}";
+        r.headers["Content-Type"] = "application/json";
+        r.headers["Content-Length"] = std::to_string(r.body.size());
+        return r;
+    });
+    if (!server.start()) return 1;
+    server.run();
+}
+```
+
 ## Branches
 
 - `stable` — stable. Only merged, working code lands here.
@@ -64,16 +104,18 @@ sanitizer-clean.
 
 ## Status
 
-Phase 8 hardening pass done. Parser rejects invalid header/trailer control chars,
-more regression tests added (parser/response/static), libFuzzer smoke target for
-the parser, CI runs sanitizer tests + fuzz smoke. Builds clean on both Clang and
-GCC, sanitizer-clean (ASan + UBSan).
+Phase 9 reusable C++ library API done. Public API lives under `Include/http/`
+(`http::Server`, `ServerConfig`, `Request`, `Response`, `Router`), internal
+parser/socket/static-file details stay private, and the demo moved to
+`Examples/BasicServer.cpp` / `Src/Main.cpp`. CMake build + install/export
+skeleton is in place for consumption from another CMake project. Builds clean on
+both Clang and GCC, sanitizer-clean (ASan + UBSan).
 
 Previous phases: Phase 1 (TCP listener), Phase 2 (valid HTTP response),
 Phase 3 (request parsing), Phase 4 (first REST API), Phase 5 (correct
 HTTP message framing), Phase 6 (connection management and keep-alive),
-Phase 7 (static files) are tagged `phase-1`..`phase-7`. Next up: Phase 9
-(reusable C++ library API).
+Phase 7 (static files), Phase 8 (hardening) are tagged `phase-1`..`phase-8`.
+Next up: Phase 10 (concurrency and performance).
 
 ## License
 
