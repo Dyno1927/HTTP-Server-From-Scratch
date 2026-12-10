@@ -6,7 +6,7 @@ listed here.
 
 ## Implemented
 
-- TCP listener on `127.0.0.1:8080`, one connection at a time.
+- TCP listener (IPv6-first) on `::1:8080` by default (private localhost). Can bind `::` for LAN/all interfaces (dual-stack IPv4 fallback when `ipv6Only=false`), or explicit IPv4 literals like `127.0.0.1`/`0.0.0.0`. One connection at a time.
 - Request line parsing: `METHOD SP request-target SP HTTP-version CRLF`.
   Accepted versions: `HTTP/1.0`, `HTTP/1.1`.
 - Header parsing: `name: value` pairs, case-insensitive names (stored

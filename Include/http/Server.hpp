@@ -13,12 +13,41 @@ namespace http
 
 struct ServerConfig
 {
-    std::string host = "127.0.0.1";
+    // IPv6-first: "::1" = private localhost, "::" = all interfaces (LAN/public).
+    // IPv4 literals still work as fallback (e.g. "127.0.0.1", "0.0.0.0").
+    std::string host = "::1";
     uint16_t port = 8080;
     int backlog = 128; // SOMAXCONN by default at runtime if <= 0
     int maxConnections = 128;
     int idleTimeoutSec = 30;
     std::size_t maxBodyBytes = 1024 * 1024;
+    // When binding an IPv6 address, allow IPv4 clients too (dual-stack).
+    // Set true for IPv6-only.
+    bool ipv6Only = false;
+
+    static ServerConfig localhost(uint16_t port = 8080)
+    {
+        ServerConfig c;
+        c.host = "::1";
+        c.port = port;
+        return c;
+    }
+
+    static ServerConfig lan(uint16_t port = 8080)
+    {
+        ServerConfig c;
+        c.host = "::";
+        c.port = port;
+        return c;
+    }
+
+    static ServerConfig localhostV4(uint16_t port = 8080)
+    {
+        ServerConfig c;
+        c.host = "127.0.0.1";
+        c.port = port;
+        return c;
+    }
 };
 
 class Server
@@ -45,6 +74,9 @@ class Server
     bool bindTo(uint16_t port);
     bool bindTo();
     bool listenOn(int backlog = -1);
+
+    // Convenience: start() + run(). Returns false if start fails.
+    bool listenAndRun();
 
     // Blocking accept loop. Returns when stop() is requested or a fatal
     // listener error occurs.

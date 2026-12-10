@@ -19,7 +19,9 @@ int main()
     http::ServerConfig config;
     const char *hostEnv = std::getenv("HOST");
     const char *portEnv = std::getenv("PORT");
-    config.host = hostEnv ? hostEnv : "127.0.0.1";
+    // IPv6-first: ::1 is private localhost, :: is LAN/all interfaces.
+    // IPv4 literals like 127.0.0.1 / 0.0.0.0 still work as fallback.
+    config.host = hostEnv ? hostEnv : "::1";
     config.port = portEnv ? static_cast<uint16_t>(std::stoi(portEnv)) : 8080;
 
     http::Server server(config);
