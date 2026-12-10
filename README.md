@@ -69,8 +69,6 @@ cmake --build Build/consume -j4
 
 ```cpp
 #include "http/Server.hpp"
-```cpp
-#include "http/Server.hpp"
 
 int main() {
     // IPv6-first: localhost() = ::1 (private), lan() = :: (LAN/all, dual-stack).
@@ -88,6 +86,11 @@ int main() {
     if (!server.listenAndRun()) return 1; // start + run
 }
 ```
+
+## Branches
+
+- `stable` — stable. Only merged, working code lands here.
+- `dev` — developing. Day-to-day work and experiments happen here; merged into
   `stable` once a phase's completion criteria are met.
 
 I keep `stable` green and do all work on `dev`.
