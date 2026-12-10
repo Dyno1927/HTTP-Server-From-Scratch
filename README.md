@@ -5,7 +5,7 @@ already speaks HTTP for me..
 
 ## What I want out of it
 
-- A TCP listener that accepts connections and reads real bytes off a socket.
+- A TCP listener that accepts connections and reads real bytes off a socket (IPv6-first, IPv4 fallback).
 - An HTTP/1.1 parser: request line, headers, body — including the parts that
   are easy to get wrong (`Content-Length`, chunked encoding, header folding).
 - A response writer with correct status lines, headers, and body framing.
@@ -35,7 +35,7 @@ Everything builds with Clang and C++20:
 
 ```sh
 make          # build Build/Server
-make run      # build, then run it (listens on 127.0.0.1:8080)
+make run      # build, then run it (listens on [::1]:8080 by default)
 make test     # build and run the unit tests (Tests/)
 make san      # rebuild with AddressSanitizer + UndefinedBehaviorSanitizer
 make clean    # remove Build/
@@ -69,27 +69,25 @@ cmake --build Build/consume -j4
 
 ```cpp
 #include "http/Server.hpp"
+```cpp
+#include "http/Server.hpp"
 
 int main() {
-    http::Server server({.host = "127.0.0.1", .port = 8080});
+    // IPv6-first: localhost() = ::1 (private), lan() = :: (LAN/all, dual-stack).
+    // IPv4 literals like "127.0.0.1" / "0.0.0.0" also work.
+    http::Server server(http::ServerConfig::localhost(8080));
     server.route("GET", "/health", [](const http::Request &) {
         http::Response r;
         r.statusCode = 200;
         r.reason = "OK";
-        r.body = "{"status":"ok"}";
+        r.body = "{\"status\":\"ok\"}";
         r.headers["Content-Type"] = "application/json";
         r.headers["Content-Length"] = std::to_string(r.body.size());
         return r;
     });
-    if (!server.start()) return 1;
-    server.run();
+    if (!server.listenAndRun()) return 1; // start + run
 }
 ```
-
-## Branches
-
-- `stable` — stable. Only merged, working code lands here.
-- `dev` — developing. Day-to-day work and experiments happen here; merged into
   `stable` once a phase's completion criteria are met.
 
 I keep `stable` green and do all work on `dev`.

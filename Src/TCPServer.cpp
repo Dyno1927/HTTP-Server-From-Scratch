@@ -82,14 +82,35 @@ void Server::setStaticRoot(const std::string &rootDir)
     staticFiles_ = new StaticFiles(rootDir);
 }
 
+static bool isIpv4Literal(const std::string &host)
+{
+    sockaddr_in tmp{};
+    return inet_pton(AF_INET, host.c_str(), &tmp.sin_addr) == 1;
+}
+
 bool Server::createSocket()
 {
-    serverFd_ = socket(AF_INET, SOCK_STREAM, 0);
+    const std::string host = config_.host.empty() ? std::string("::1") : config_.host;
+    const bool useIpv4 = (host != "localhost" && host.find(':') == std::string::npos && isIpv4Literal(host)) ||
+                         host == "0.0.0.0";
+    const int family = useIpv4 ? AF_INET : AF_INET6;
+
+    serverFd_ = socket(family, SOCK_STREAM, 0);
     if (serverFd_ < 0)
     {
         setError(std::string("socket: ") + std::strerror(errno));
         return false;
     }
+
+    if (family == AF_INET6)
+    {
+        int v6only = config_.ipv6Only ? 1 : 0;
+        // Best-effort: dual-stack is the friendly default, but some platforms
+        // may not support toggling it. Ignore failure here; bind() will report
+        // real errors.
+        setsockopt(serverFd_, IPPROTO_IPV6, IPV6_V6ONLY, &v6only, sizeof(v6only));
+    }
+
     return true;
 }
 
@@ -112,26 +133,47 @@ bool Server::bindTo(uint16_t port)
 
 bool Server::bindTo()
 {
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(config_.port);
+    const std::string host = config_.host.empty() ? std::string("::1") : config_.host;
 
-    const std::string &host = config_.host.empty() ? "127.0.0.1" : config_.host;
-    if (host == "0.0.0.0")
+    // Explicit IPv4 literals use an IPv4 socket.
+    if ((host != "localhost" && host.find(':') == std::string::npos && isIpv4Literal(host)) || host == "0.0.0.0")
     {
-        addr.sin_addr.s_addr = htonl(INADDR_ANY);
-    }
-    else if (host == "127.0.0.1" || host == "localhost")
-    {
-        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    }
-    else
-    {
-        if (inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1)
+        sockaddr_in addr{};
+        addr.sin_family = AF_INET;
+        addr.sin_port = htons(config_.port);
+        if (host == "0.0.0.0")
+        {
+            addr.sin_addr.s_addr = htonl(INADDR_ANY);
+        }
+        else if (inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1)
         {
             setError("bind: invalid IPv4 host '" + host + "'");
             return false;
         }
+        if (bind(serverFd_, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0)
+        {
+            setError(std::string("bind: ") + std::strerror(errno));
+            return false;
+        }
+        return true;
+    }
+
+    sockaddr_in6 addr{};
+    addr.sin6_family = AF_INET6;
+    addr.sin6_port = htons(config_.port);
+
+    if (host == "::" || host == "0:0:0:0:0:0:0:0")
+    {
+        addr.sin6_addr = in6addr_any;
+    }
+    else if (host == "::1" || host == "localhost")
+    {
+        addr.sin6_addr = in6addr_loopback;
+    }
+    else if (inet_pton(AF_INET6, host.c_str(), &addr.sin6_addr) != 1)
+    {
+        setError("bind: invalid IPv6 host '" + host + "' (use an IPv6 address, or an IPv4 literal like 127.0.0.1)");
+        return false;
     }
 
     if (bind(serverFd_, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0)
@@ -166,6 +208,14 @@ bool Server::start()
         return false;
     if (!listenOn())
         return false;
+    return true;
+}
+
+bool Server::listenAndRun()
+{
+    if (!start())
+        return false;
+    run();
     return true;
 }
 
