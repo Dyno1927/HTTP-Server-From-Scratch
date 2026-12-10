@@ -1,11 +1,14 @@
-#include "Router.hpp"
+#include "http/Router.hpp"
+
+namespace http
+{
 
 namespace
 {
 // small helper: build a plain-text error response with correct framing.
-HTTPResponse makeError(int code, const std::string &reason, const std::string &body)
+Response makeError(int code, const std::string &reason, const std::string &body)
 {
-    HTTPResponse response;
+    Response response;
     response.statusCode = code;
     response.reason = reason;
     response.body = body;
@@ -21,7 +24,7 @@ void Router::add(const std::string &method, const std::string &pattern, Handler 
     routes_.push_back({method, pattern, std::move(handler)});
 }
 
-HTTPResponse Router::handle(const HTTPRequest &request) const
+Response Router::handle(const Request &request) const
 {
     bool pathSeen = false;
     bool found = false;
@@ -46,7 +49,7 @@ HTTPResponse Router::handle(const HTTPRequest &request) const
 
     if (found)
     {
-        HTTPRequest req = request; // copy so we don't mutate the const ref
+        Request req = request; // copy so we don't mutate the const ref
         req.params = foundParams;
         return foundHandler(req);
     }
@@ -85,8 +88,7 @@ bool Router::match(const std::string &pattern, const std::string &target, std::m
     std::vector<std::string> patternSeg = splitPath(pattern);
     std::vector<std::string> targetSeg = splitPath(target);
 
-    // segment counts must line up. a trailing slash on the target now leaves
-    // an empty final segment, so "/api/items/" no longer collapses to 2.
+    // segment counts must line up.
     if (patternSeg.size() != targetSeg.size())
     {
         return false;
@@ -117,3 +119,5 @@ bool Router::match(const std::string &pattern, const std::string &target, std::m
 
     return true;
 }
+
+} // namespace http

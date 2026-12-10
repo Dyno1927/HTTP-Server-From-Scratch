@@ -1,17 +1,22 @@
-#include "TCPServer.hpp"
+#include "http/Server.hpp"
 
 #include "HTTPParser.hpp"
-#include "HTTPResponse.hpp"
+#include "StaticFileHandler.hpp"
+#include "http/Response.hpp"
 
 #include <arpa/inet.h>
 #include <cerrno>
 #include <cstring>
 #include <iostream>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <unistd.h>
+
+namespace http
+{
 
 namespace
 {
-// lower-case copy of a string (for header value comparison)
 std::string toLowerCopy(std::string s)
 {
     for (char &c : s)
@@ -20,9 +25,163 @@ std::string toLowerCopy(std::string s)
     }
     return s;
 }
+
+Response makeError(int code, const std::string &reason, const std::string &body)
+{
+    Response response;
+    response.statusCode = code;
+    response.reason = reason;
+    response.body = body;
+    response.headers["Content-Type"] = "text/plain";
+    response.headers["Content-Length"] = std::to_string(response.body.size());
+    response.headers["Connection"] = "close";
+    return response;
+}
 } // namespace
 
-bool TCPServer::sendAll(int fd, const std::string &data)
+struct Server::StaticFiles
+{
+    StaticFileHandler handler;
+    explicit StaticFiles(const std::string &root) : handler(root) {}
+};
+
+Server::Server(ServerConfig config) : config_(std::move(config)), staticFiles_(new StaticFiles(""))
+{
+}
+
+Server::~Server()
+{
+    stop();
+    delete staticFiles_;
+    staticFiles_ = nullptr;
+}
+
+void Server::setError(const std::string &msg)
+{
+    lastError_ = msg;
+}
+
+const std::string &Server::lastError() const
+{
+    return lastError_;
+}
+
+const ServerConfig &Server::config() const
+{
+    return config_;
+}
+
+void Server::route(const std::string &method, const std::string &pattern, Handler handler)
+{
+    router_.add(method, pattern, std::move(handler));
+}
+
+void Server::setStaticRoot(const std::string &rootDir)
+{
+    delete staticFiles_;
+    staticFiles_ = new StaticFiles(rootDir);
+}
+
+bool Server::createSocket()
+{
+    serverFd_ = socket(AF_INET, SOCK_STREAM, 0);
+    if (serverFd_ < 0)
+    {
+        setError(std::string("socket: ") + std::strerror(errno));
+        return false;
+    }
+    return true;
+}
+
+bool Server::setReuseAddr()
+{
+    int opt = 1;
+    if (setsockopt(serverFd_, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0)
+    {
+        setError(std::string("setsockopt(SO_REUSEADDR): ") + std::strerror(errno));
+        return false;
+    }
+    return true;
+}
+
+bool Server::bindTo(uint16_t port)
+{
+    config_.port = port;
+    return bindTo();
+}
+
+bool Server::bindTo()
+{
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(config_.port);
+
+    const std::string &host = config_.host.empty() ? "127.0.0.1" : config_.host;
+    if (host == "0.0.0.0")
+    {
+        addr.sin_addr.s_addr = htonl(INADDR_ANY);
+    }
+    else if (host == "127.0.0.1" || host == "localhost")
+    {
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    }
+    else
+    {
+        if (inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1)
+        {
+            setError("bind: invalid IPv4 host '" + host + "'");
+            return false;
+        }
+    }
+
+    if (bind(serverFd_, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0)
+    {
+        setError(std::string("bind: ") + std::strerror(errno));
+        return false;
+    }
+    return true;
+}
+
+bool Server::listenOn(int backlog)
+{
+    int b = backlog;
+    if (b <= 0)
+        b = config_.backlog > 0 ? config_.backlog : SOMAXCONN;
+    if (listen(serverFd_, b) < 0)
+    {
+        setError(std::string("listen: ") + std::strerror(errno));
+        return false;
+    }
+    return true;
+}
+
+bool Server::start()
+{
+    stopRequested_.store(false);
+    if (!createSocket())
+        return false;
+    if (!setReuseAddr())
+        return false;
+    if (!bindTo())
+        return false;
+    if (!listenOn())
+        return false;
+    return true;
+}
+
+int Server::acceptClient()
+{
+    int clientFd = accept(serverFd_, nullptr, nullptr);
+    if (clientFd < 0)
+    {
+        if (errno != EINTR && !stopRequested_.load())
+            setError(std::string("accept: ") + std::strerror(errno));
+        return -1;
+    }
+    return clientFd;
+}
+
+bool Server::sendAll(int fd, const std::string &data)
 {
     std::size_t off = 0;
     while (off < data.size())
@@ -41,7 +200,7 @@ bool TCPServer::sendAll(int fd, const std::string &data)
     return true;
 }
 
-bool TCPServer::shouldKeepAlive(const HTTPRequest &req)
+bool Server::shouldKeepAlive(const Request &req)
 {
     std::string conn;
     auto it = req.headers.find("connection");
@@ -53,195 +212,25 @@ bool TCPServer::shouldKeepAlive(const HTTPRequest &req)
     return conn != "close";
 }
 
-TCPServer::TCPServer() : serverFd(-1), staticFiles_("")
-{
-    setupRoutes();
-}
-
-TCPServer::~TCPServer()
-{
-    if (serverFd >= 0)
-    {
-        close(serverFd);
-    }
-}
-
-void TCPServer::setupRoutes()
-{
-    // seed the in-memory store. ids are the keys.
-    store_[1] = {1, "Widget"};
-    store_[2] = {2, "Gadget"};
-    store_[3] = {3, "Gizmo"};
-
-    router_.add("GET", "/health",
-                [](const HTTPRequest &)
-                {
-                    HTTPResponse r;
-                    r.statusCode = 200;
-                    r.reason = "OK";
-                    r.body = "{\"status\":\"ok\"}";
-                    r.headers["Content-Type"] = "application/json";
-                    r.headers["Content-Length"] = std::to_string(r.body.size());
-                    r.headers["Connection"] = "close";
-                    return r;
-                });
-
-    router_.add("GET", "/api/items",
-                [this](const HTTPRequest &)
-                {
-                    std::string body = "[";
-                    bool first = true;
-                    for (const auto &kv : store_)
-                    {
-                        if (!first)
-                            body += ",";
-                        first = false;
-                        body += "{\"id\":" + std::to_string(kv.second.id) + ",\"name\":\"" + kv.second.name + "\"}";
-                    }
-                    body += "]";
-
-                    HTTPResponse r;
-                    r.statusCode = 200;
-                    r.reason = "OK";
-                    r.body = body;
-                    r.headers["Content-Type"] = "application/json";
-                    r.headers["Content-Length"] = std::to_string(r.body.size());
-                    r.headers["Connection"] = "close";
-                    return r;
-                });
-
-    router_.add("GET", "/api/items/{id}",
-                [this](const HTTPRequest &req)
-                {
-                    int id = 0;
-                    try
-                    {
-                        id = std::stoi(req.params.at("id"));
-                    }
-                    catch (...)
-                    {
-                        HTTPResponse r;
-                        r.statusCode = 400;
-                        r.reason = "Bad Request";
-                        r.body = "Bad Request\n";
-                        r.headers["Content-Type"] = "text/plain";
-                        r.headers["Content-Length"] = std::to_string(r.body.size());
-                        r.headers["Connection"] = "close";
-                        return r;
-                    }
-
-                    auto it = store_.find(id);
-                    if (it == store_.end())
-                    {
-                        HTTPResponse r;
-                        r.statusCode = 404;
-                        r.reason = "Not Found";
-                        r.body = "Not Found\n";
-                        r.headers["Content-Type"] = "text/plain";
-                        r.headers["Content-Length"] = std::to_string(r.body.size());
-                        r.headers["Connection"] = "close";
-                        return r;
-                    }
-
-                    const Item &item = it->second;
-                    std::string body = "{\"id\":" + std::to_string(item.id) + ",\"name\":\"" + item.name + "\"}";
-
-                    HTTPResponse r;
-                    r.statusCode = 200;
-                    r.reason = "OK";
-                    r.body = body;
-                    r.headers["Content-Type"] = "application/json";
-                    r.headers["Content-Length"] = std::to_string(r.body.size());
-                    r.headers["Connection"] = "close";
-                    return r;
-                });
-}
-
-bool TCPServer::createSocket()
-{
-    serverFd = socket(AF_INET, SOCK_STREAM, 0);
-    if (serverFd < 0)
-    {
-        perror("socket");
-        return false;
-    }
-    return true;
-}
-
-bool TCPServer::setReuseAddr()
-{
-    int opt = 1;
-    if (setsockopt(serverFd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0)
-    {
-        perror("setsockopt");
-        return false;
-    }
-    return true;
-}
-
-bool TCPServer::bindTo(int port)
-{
-    sockaddr_in addr{};
-    addr.sin_family = AF_INET;
-    addr.sin_port = htons(port);
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-
-    if (bind(serverFd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0)
-    {
-        perror("bind");
-        return false;
-    }
-    return true;
-}
-
-bool TCPServer::listenOn(int backlog)
-{
-    if (listen(serverFd, backlog) < 0)
-    {
-        perror("listen");
-        return false;
-    }
-    return true;
-}
-
-int TCPServer::acceptClient()
-{
-    int clientFd = accept(serverFd, nullptr, nullptr);
-    if (clientFd < 0)
-    {
-        if (errno != EINTR)
-            perror("accept");
-        return -1;
-    }
-    return clientFd;
-}
-
-void TCPServer::handleClient(int clientFd)
+void Server::handleClient(int clientFd)
 {
     ++activeConnections_;
 
-    // idle timeout on both directions
-    timeval tv{IDLE_TIMEOUT_SEC, 0};
+    timeval tv{};
+    tv.tv_sec = config_.idleTimeoutSec;
+    tv.tv_usec = 0;
     setsockopt(clientFd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
     setsockopt(clientFd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
     HTTPParser parser;
 
-    while (true)
+    while (!stopRequested_.load())
     {
-        // drive any bytes already buffered (pipelined leftovers, or empty)
         ParseResult result = parser.feed(std::string{});
 
         if (result == ParseResult::Error)
         {
-            HTTPResponse r;
-            r.statusCode = 400;
-            r.reason = "Bad Request";
-            r.body = "Bad Request\n";
-            r.headers["Content-Type"] = "text/plain";
-            r.headers["Content-Length"] = std::to_string(r.body.size());
-            r.headers["Connection"] = "close";
-            sendAll(clientFd, r.toString());
+            sendAll(clientFd, makeError(400, "Bad Request", "Bad Request\n").toString());
             break;
         }
 
@@ -261,22 +250,21 @@ void TCPServer::handleClient(int clientFd)
                 continue;
             if (errno == EAGAIN || errno == EWOULDBLOCK)
                 break; // idle timeout
-            std::cerr << "recv: " << std::strerror(errno) << "\n";
             break;
         }
 
-        // Complete: handle one request, then maybe loop for the next
-        HTTPRequest request = parser.takeRequest();
-        std::cout << request.method << " " << request.target << " " << request.version << "\n";
-
+        Request request = parser.takeRequest();
         bool keepAlive = shouldKeepAlive(request);
 
-        HTTPResponse response = router_.handle(request);
-        if (response.statusCode == 404 && staticFiles_.enabled())
-            response = staticFiles_.serve(request);
+        Response response = router_.handle(request);
+        if (response.statusCode == 404 && staticFiles_ != nullptr && staticFiles_->handler.enabled())
+            response = staticFiles_->handler.serve(request);
 
-        // server decides connection policy, overriding handler-set value
+        // server decides connection policy
         response.headers["Connection"] = keepAlive ? "keep-alive" : "close";
+        // ensure Content-Length exists (handlers should set it, but be safe)
+        if (response.headers.find("Content-Length") == response.headers.end())
+            response.headers["Content-Length"] = std::to_string(response.body.size());
 
         if (!sendAll(clientFd, response.toString()))
             break;
@@ -288,14 +276,20 @@ void TCPServer::handleClient(int clientFd)
     close(clientFd);
 }
 
-void TCPServer::run()
+void Server::run()
 {
-    while (true)
+    stopRequested_.store(false);
+    while (!stopRequested_.load())
     {
         int clientFd = acceptClient();
         if (clientFd < 0)
+        {
+            if (stopRequested_.load())
+                break;
+            // transient accept error; keep going
             continue;
-        if (activeConnections_ >= MAX_CONNECTIONS)
+        }
+        if (activeConnections_ >= config_.maxConnections)
         {
             close(clientFd);
             continue;
@@ -304,16 +298,17 @@ void TCPServer::run()
     }
 }
 
-void TCPServer::stop()
+void Server::stop()
 {
-    if (serverFd >= 0)
+    stopRequested_.store(true);
+    if (serverFd_ >= 0)
     {
-        close(serverFd);
-        serverFd = -1;
+        // shutdown wakes a blocking accept/recv on some platforms; close is
+        // the portable fallback. Ignore errors during teardown.
+        shutdown(serverFd_, SHUT_RDWR);
+        close(serverFd_);
+        serverFd_ = -1;
     }
 }
 
-void TCPServer::setStaticRoot(const std::string &rootDir)
-{
-    staticFiles_ = StaticFileHandler(rootDir);
-}
+} // namespace http

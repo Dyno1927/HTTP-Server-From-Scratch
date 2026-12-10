@@ -1,6 +1,6 @@
 # HTTP Scope — what this server implements
 
-Current phase: **Phase 7 (static files and practical server features)**. Everything
+Current phase: **Phase 9 (reusable C++ library API)**. The server behavior below reflects phases 1-8; Phase 9 repackages it as a library (`Include/http/`) plus an example app. Everything
 below is what the code in `Src/` actually does today. Planned features are not
 listed here.
 

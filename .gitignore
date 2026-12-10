@@ -1,5 +1,12 @@
-# Compiled
-Build/
+# Build output (Makefile / CMake)
+/Build/
+/build/
+/cmake-build-*/
 
-# Editor Cron
-.vscode/
+# In-source CMake junk (if someone configures in-tree)
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+/compile_commands.json
