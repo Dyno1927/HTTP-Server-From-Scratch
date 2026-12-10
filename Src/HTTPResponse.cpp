@@ -1,7 +1,10 @@
-#include "HTTPResponse.hpp"
+#include "http/Response.hpp"
 
 // builds the raw HTTP bytes. get the \r\n right or the client gets confused.
-std::string HTTPResponse::toString() const
+namespace http
+{
+
+std::string Response::toString() const
 {
     std::string output;
 
@@ -22,3 +25,5 @@ std::string HTTPResponse::toString() const
 
     return output;
 }
+
+} // namespace http
