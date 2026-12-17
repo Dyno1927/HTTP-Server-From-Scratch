@@ -11,6 +11,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 include(GNUInstallDirs)
+find_package(Threads REQUIRED)
 
 # --- Library ---------------------------------------------------------------
 # TODO(phase-9): move public headers to Include/http/ (Server.hpp, Request.hpp,
@@ -21,7 +22,7 @@ set(HTTP_SERVER_SOURCES
     Src/HTTPResponse.cpp
     Src/Router.cpp
     Src/StaticFileHandler.cpp
-    Src/TCPServer.cpp
+    Src/Server.cpp
 )
 
 add_library(http_server ${HTTP_SERVER_SOURCES})
@@ -36,6 +37,7 @@ target_include_directories(http_server
 )
 
 target_compile_features(http_server PUBLIC cxx_std_20)
+target_link_libraries(http_server PUBLIC Threads::Threads)
 
 if (CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(http_server PRIVATE -Wall -Wextra -Wpedantic)

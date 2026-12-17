@@ -2,9 +2,7 @@
 
 #include <cctype>
 #include <fstream>
-#include <sstream>
 #include <system_error>
-#include <vector>
 
 StaticFileHandler::StaticFileHandler(std::string rootDir)
 {
@@ -37,7 +35,7 @@ HTTPResponse StaticFileHandler::serve(const HTTPRequest &request) const
         return makeError(405, "Method not allowed", "Sry Gng Only Acceptin' GET\n");
     }
 
-    // 2. Normalize the shi
+    // 2. Normalize the path (percent-decode + strip query/fragment). no funny business.
     std::string rawPath = stripQueryAndFragment(request.target);
     std::string decoded;
     if (!percentDecode(rawPath, decoded))

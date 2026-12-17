@@ -8,3 +8,4 @@ CMakeFiles/
 compile_commands.json
 *.o
 *.a
+.cache/

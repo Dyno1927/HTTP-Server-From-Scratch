@@ -1,12 +1,11 @@
 # HTTP Scope — what this server implements
 
-Current phase: **Phase 9 (reusable C++ library API)**. The server behavior below reflects phases 1-8; Phase 9 repackages it as a library (`Include/http/`) plus an example app. Everything
-below is what the code in `Src/` actually does today. Planned features are not
-listed here.
+Current phase: **Phase 10 in progress (concurrency/perf)**. Phase 9 packaged the server as a reusable library (`Include/http/`) plus an example app; Phase 10 is layering in concurrency. Everything below is what the code in `Src/` actually does today. Planned features are not listed here.
 
 ## Implemented
 
-- TCP listener (IPv6-first) on `::1:8080` by default (private localhost). Can bind `::` for LAN/all interfaces (dual-stack IPv4 fallback when `ipv6Only=false`), or explicit IPv4 literals like `127.0.0.1`/`0.0.0.0`. One connection at a time.
+- TCP listener (IPv6-first) on `::1:8080` by default (private localhost). Can bind `::` for LAN/all interfaces (dual-stack IPv4 fallback when `ipv6Only=false`), or explicit IPv4 literals like `127.0.0.1`/`0.0.0.0`.
+- Concurrency (Phase 10, first step): bounded thread-per-connection. Each accepted client is handled on its own worker thread, capped by `maxConnections` (default 128). A slow client does not block other clients. (No worker pool / event loop yet.)
 - Request line parsing: `METHOD SP request-target SP HTTP-version CRLF`.
   Accepted versions: `HTTP/1.0`, `HTTP/1.1`.
 - Header parsing: `name: value` pairs, case-insensitive names (stored
@@ -47,12 +46,12 @@ listed here.
 
 ## Not implemented yet
 
-- Concurrency (Phase 10).
+- Worker pool / event-loop (`epoll`/`poll`) concurrency models and perf baselines (rest of Phase 10).
 - TLS, HTTP/2, WebSockets (later phases).
 
 ## Known limitations
 
-- One client at a time; a slow client blocks everyone (no concurrency yet).
+- Thread-per-connection model only (bounded by `maxConnections`); no worker pool or event loop yet.
 - `HTTP/1.0` keep-alive is honoured only when explicitly requested
   (`Connection: keep-alive`); `HTTP/1.1` keep-alive is the default.
 - Error responses are generic; no detail is echoed back to the client.

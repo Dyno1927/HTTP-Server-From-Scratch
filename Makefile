@@ -1,5 +1,5 @@
 CXX      = clang++
-CXXFLAGS = -std=c++20 -Wall -Wextra -g -O0 -IInclude
+CXXFLAGS = -std=c++20 -Wall -Wextra -g -O0 -IInclude -pthread
 SAN      = -fsanitize=address,undefined
 
 SRCS := $(wildcard Src/*.cpp)

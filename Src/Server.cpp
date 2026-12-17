@@ -7,9 +7,10 @@
 #include <arpa/inet.h>
 #include <cerrno>
 #include <cstring>
-#include <iostream>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <system_error>
+#include <thread>
 #include <unistd.h>
 
 namespace http
@@ -45,13 +46,14 @@ struct Server::StaticFiles
     explicit StaticFiles(const std::string &root) : handler(root) {}
 };
 
-Server::Server(ServerConfig config) : config_(std::move(config)), staticFiles_(new StaticFiles(""))
-{
-}
+Server::Server(ServerConfig config) : config_(std::move(config)), staticFiles_(new StaticFiles("")) {}
 
 Server::~Server()
 {
     stop();
+    // Workers are detached; wait for them before tearing down members they use.
+    std::unique_lock<std::mutex> lk(connMutex_);
+    connCv_.wait(lk, [this]() { return activeConnections_.load(std::memory_order_relaxed) == 0; });
     delete staticFiles_;
     staticFiles_ = nullptr;
 }
@@ -91,8 +93,8 @@ static bool isIpv4Literal(const std::string &host)
 bool Server::createSocket()
 {
     const std::string host = config_.host.empty() ? std::string("::1") : config_.host;
-    const bool useIpv4 = (host != "localhost" && host.find(':') == std::string::npos && isIpv4Literal(host)) ||
-                         host == "0.0.0.0";
+    const bool useIpv4 =
+        (host != "localhost" && host.find(':') == std::string::npos && isIpv4Literal(host)) || host == "0.0.0.0";
     const int family = useIpv4 ? AF_INET : AF_INET6;
 
     serverFd_ = socket(family, SOCK_STREAM, 0);
@@ -264,7 +266,6 @@ bool Server::shouldKeepAlive(const Request &req)
 
 void Server::handleClient(int clientFd)
 {
-    ++activeConnections_;
 
     timeval tv{};
     tv.tv_sec = config_.idleTimeoutSec;
@@ -322,7 +323,6 @@ void Server::handleClient(int clientFd)
             break;
     }
 
-    --activeConnections_;
     close(clientFd);
 }
 
@@ -339,13 +339,49 @@ void Server::run()
             // transient accept error; keep going
             continue;
         }
-        if (activeConnections_ >= config_.maxConnections)
+
+        // Reserve a slot atomically so we don't overshoot maxConnections when
+        // multiple accepts race (bounded thread-per-connection, Phase 10).
+        int prev = activeConnections_.fetch_add(1, std::memory_order_relaxed);
+        if (prev >= config_.maxConnections)
         {
+            activeConnections_.fetch_sub(1, std::memory_order_relaxed);
             close(clientFd);
             continue;
         }
-        handleClient(clientFd);
+        try
+        {
+            // one thread per client: simple, a little chaotic, very Phase 10.
+            // the OS gets to schedule this circus, not me.
+            std::thread(
+                [this, clientFd]()
+                {
+                    handleClient(clientFd);
+                    if (activeConnections_.fetch_sub(1, std::memory_order_relaxed) == 1)
+                    {
+                        std::lock_guard<std::mutex> lk(connMutex_);
+                        connCv_.notify_all();
+                    }
+                })
+                .detach();
+        }
+        catch (const std::system_error &)
+        {
+            // Thread creation failed (resource pressure). Drop the connection
+            // and roll back the counter so we don't leak slots.
+            close(clientFd);
+            if (activeConnections_.fetch_sub(1, std::memory_order_relaxed) == 1)
+            {
+                std::lock_guard<std::mutex> lk(connMutex_);
+                connCv_.notify_all();
+            }
+        }
     }
+
+    // Wait for in-flight handlers to finish so run() returns only after the
+    // server is fully quiesced (handlers may still be draining on timeouts).
+    std::unique_lock<std::mutex> lk(connMutex_);
+    connCv_.wait(lk, [this]() { return activeConnections_.load(std::memory_order_relaxed) == 0; });
 }
 
 void Server::stop()

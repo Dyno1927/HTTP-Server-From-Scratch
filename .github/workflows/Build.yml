@@ -63,7 +63,7 @@ jobs:
         run: make CXX=clang++ san
 
       - name: Run tests with sanitizers
-        run: make CXX=clang++ CXXFLAGS="-std=c++20 -Wall -Wextra -g -O0 -IInclude -fsanitize=address,undefined" test
+        run: make CXX=clang++ CXXFLAGS="-std=c++20 -Wall -Wextra -g -O0 -IInclude -pthread -fsanitize=address,undefined" test
 
       - name: Fuzz parser (smoke)
         run: |

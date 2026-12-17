@@ -1,18 +1,10 @@
 #include "http/Server.hpp"
 
+#include <Item.hpp>
 #include <cstdlib>
 #include <iostream>
 #include <map>
 #include <string>
-
-namespace
-{
-struct Item
-{
-    int id = 0;
-    std::string name;
-};
-} // namespace
 
 int main()
 {

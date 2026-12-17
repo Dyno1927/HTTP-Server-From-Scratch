@@ -46,7 +46,7 @@ If GCC is the only compiler you have, `make CXX=g++` works too (and
 
 ## Testing
 
-Check ./Docs/TESTING.md 8080
+See [`Docs/TESTING.md`](Docs/TESTING.md) for the test commands and manual protocol checks.
 
 ## Docker
 
@@ -105,18 +105,19 @@ sanitizer-clean.
 
 ## Status
 
-Phase 9 reusable C++ library API done. Public API lives under `Include/http/`
+Phase 9 (reusable C++ library API) is done. Public API lives under `Include/http/`
 (`http::Server`, `ServerConfig`, `Request`, `Response`, `Router`), internal
-parser/socket/static-file details stay private, and the demo moved to
-`Examples/BasicServer.cpp` / `Src/Main.cpp`. CMake build + install/export
-skeleton is in place for consumption from another CMake project. Builds clean on
-both Clang and GCC, sanitizer-clean (ASan + UBSan).
+parser/socket/static-file details stay private, and the demo lives in
+`Examples/BasicServer.cpp` / `Src/Main.cpp`. CMake build + install/export is in
+place for consumption from another CMake project.
 
-Previous phases: Phase 1 (TCP listener), Phase 2 (valid HTTP response),
-Phase 3 (request parsing), Phase 4 (first REST API), Phase 5 (correct
-HTTP message framing), Phase 6 (connection management and keep-alive),
-Phase 7 (static files), Phase 8 (hardening) are tagged `phase-1`..`phase-8`.
-Next up: Phase 10 (concurrency and performance).
+Phase 10 (concurrency and performance) is **in progress**: the server now handles
+connections concurrently with a bounded thread-per-connection model (`maxConnections`
+cap), so one slow client doesn't block the rest. Baselines/benchmarks and the
+next concurrency models (worker pool / event loop) are still ahead.
+
+Previous phases (1-8) are tagged `phase-1`..`phase-8`. Builds clean on Clang and
+GCC, tests pass, sanitizer-clean (ASan + UBSan).
 
 ## License
 

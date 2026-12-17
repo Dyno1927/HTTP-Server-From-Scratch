@@ -4,8 +4,10 @@
 #include "http/Router.hpp"
 
 #include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <string>
 
 namespace http
@@ -101,7 +103,11 @@ class Server
     struct StaticFiles;
     StaticFiles *staticFiles_ = nullptr;
 
-    int activeConnections_ = 0;
+    // Concurrency (Phase 10): bounded thread-per-connection. The counter and
+    // CV let stop()/destructor wait for in-flight handlers to finish.
+    std::atomic<int> activeConnections_{0};
+    std::mutex connMutex_;
+    std::condition_variable connCv_;
 
     void setError(const std::string &msg);
     int acceptClient();
