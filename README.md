@@ -46,7 +46,7 @@ If GCC is the only compiler you have, `make CXX=g++` works too (and
 
 ## Testing
 
-See [`Docs/TESTING.md`](Docs/TESTING.md) for the test commands and manual protocol checks.
+See [`Docs/Testing.md`](Docs/Testing.md) for the test commands and manual protocol checks.
 
 ## Docker
 

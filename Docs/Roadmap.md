@@ -724,7 +724,7 @@ HTTP-Server-From-Scratch/
 │   ├── ARCHITECTURE.md
 │   ├── HTTP-SCOPE.md
 │   ├── SECURITY.md
-│   └── TESTING.md
+│   └── Testing.md
 └── .github/
     └── workflows/
 ```
@@ -749,7 +749,7 @@ Keep these documents synchronized with the implementation:
 | `docs/ARCHITECTURE.md` | Current architecture and important design decisions. |
 | `docs/HTTP-SCOPE.md` | Implemented HTTP behavior and known limitations. |
 | `docs/SECURITY.md` | Threat model, limits, and known security gaps. |
-| `docs/TESTING.md` | Test strategy and commands. |
+| `Docs/Testing.md` | Test strategy and commands. |
 | `CHANGELOG.md` | Meaningful changes between versions, when release management begins. |
 
 Document what exists, what is planned, and what is intentionally unsupported. Do not describe planned features as implemented.

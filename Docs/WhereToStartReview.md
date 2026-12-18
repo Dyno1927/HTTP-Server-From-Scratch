@@ -83,7 +83,7 @@ make test                 # unit tests
 make san && ./Build/Server  # ASan+UBSan smoke (manual)
 ```
 
-Useful manual probes (see `Docs/TESTING.md`): fragmented request, malformed header -> 400, two pipelined/keep-alive requests on one connection, `Connection: close`, slow-client + second client (concurrency).
+Useful manual probes (see `Docs/Testing.md`): fragmented request, malformed header -> 400, two pipelined/keep-alive requests on one connection, `Connection: close`, slow-client + second client (concurrency).
 
 ## 6) Known limitations (context, not excuses)
 
