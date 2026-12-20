@@ -13,3 +13,6 @@ Testing/
 
 # Clang
 .cache/
+
+# AI stuff
+AGENTS.md
