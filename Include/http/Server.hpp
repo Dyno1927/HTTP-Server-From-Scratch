@@ -100,7 +100,9 @@ class Server
 
   private:
     ServerConfig config_;
-    int serverFd_ = -1;
+    // Atomic: accept thread reads it in acceptClient() while stop() (possibly
+    // another thread) shuts it down. TSan flagged this plain-int race.
+    std::atomic<int> serverFd_{-1};
     std::atomic<bool> stopRequested_{false};
     std::string lastError_;
 
@@ -111,7 +113,9 @@ class Server
     StaticFiles *staticFiles_ = nullptr;
 
     // Concurrency (Phase 10): bounded thread-per-connection. The counter and
-    // CV let stop()/destructor wait for in-flight handlers to finish.
+    // CV let stop()/destructor wait for in-flight handlers to finish. Counter
+    // ops use acq_rel (not relaxed): detached workers are never joined, so the
+    // RMW chain is what synchronizes their last access with destruction (TSan).
     std::atomic<int> activeConnections_{0};
     std::mutex connMutex_;
     std::condition_variable connCv_;

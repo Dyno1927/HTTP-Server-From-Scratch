@@ -38,7 +38,7 @@ Review in this order — it follows bytes -> decision -> response -> surface are
 - **Keep-alive framing:** connection reused only when a full request was parsed and policy allows it (`HTTP/1.1` default keep-alive unless `Connection: close`; `HTTP/1.0` only on `keep-alive`). Body framing must be complete before next request.
 - **Partial I/O:** `sendAll` handles short writes and `EINTR`; `recv` handles `EINTR`/timeout/peer close. No assumption of one `recv == one request`.
 - **Shutdown/lifetime:** `stop()` closes listener; workers drain (counter+CV). Destructor waits before destroying members used by workers. No use-after-free on `router_`/`staticFiles_`/config.
-- **Thread safety:** per-connection state is local (`HTTPParser`, buffer, fd). Shared state is read-only during `run()` (`router_`, `staticFiles_` pointer/value as currently designed). Confirm no shared mutable data is written from workers.
+- **Thread safety:** per-connection state is local (`HTTPParser`, buffer, fd). Shared state is read-only during `run()` (`router_`, `staticFiles_` pointer/value as currently designed); the listener fd and connection counter are atomic. Harness is TSan-clean on libstdc++ and libc++ (see `Docs/ResultsLog.md`) — confirm no new shared mutable state sneaks in.
 - **Error behavior:** malformed request -> `400` and close; accept errors don’t kill the loop unless stopping.
 
 **Red flags / current gaps to note:** in-flight client sockets aren’t explicitly shut down on `stop()` (they drain on timeout); `setStaticRoot()`/`route()` are not synchronized for concurrent mutation during `run()` (documented as configure-before-run).
@@ -65,7 +65,7 @@ Review in this order — it follows bytes -> decision -> response -> surface are
 **Check:** root confinement (no `..` traversal / percent-decoded escape), only intended methods served, directory handling (`/` -> `index.html` as scoped), file size cap, missing/unreadable -> safe error (no path leakage), MIME fallback.
 
 ### F. Build / packaging / demo
-**Check:** public headers install/export match real API (`http::`), CMake/Makefile targets compile what they claim, examples use public API only, CI covers clang+gcc+tests+sanitizers.
+**Check:** public headers install/export match real API (`http::`), CMake/Makefile targets compile what they claim, examples use public API only, CI covers clang+gcc, libc++, tests, fuzz smoke, and TSan/ASan/UBSan.
 
 ## 4) Cross-cutting review questions
 
@@ -79,9 +79,11 @@ Review in this order — it follows bytes -> decision -> response -> surface are
 ## 5) Evidence to collect (run, don’t assume)
 
 ```sh
-make test                 # unit tests
-make san && ./Build/Server  # ASan+UBSan smoke (manual)
+make test                 # all tests, incl. the concurrency harness
+./Build/ServerConcurrencyTests  # the harness on its own (after make test)
 ```
+
+For TSan/ASan+UBSan and libc++ variants, use the commands in `Docs/Testing.md` — the harness binary under sanitizers is the highest-value evidence for the concurrency code.
 
 Useful manual probes (see `Docs/Testing.md`): fragmented request, malformed header -> 400, two pipelined/keep-alive requests on one connection, `Connection: close`, slow-client + second client (concurrency).
 

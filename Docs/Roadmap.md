@@ -797,16 +797,20 @@ Performance**, in progress on `dev` (no Phase 10 tag/release yet).
 
 Done so far in Phase 10: bounded thread-per-connection accept loop
 (`maxConnections`, default 128), worker drain on `run()` exit/destruction,
-TSan + ASan/UBSan smoke checks, and first `wrk` baselines in
-`Docs/ResultsLog.md`.
+first `wrk` baselines in `Docs/ResultsLog.md`, and a concurrency harness
+(`Tests/ServerConcurrencyTests.cpp`) covering fast, slow, idle keep-alive,
+abrupt-disconnect, and over-cap clients. Under TSan the harness found two
+races in my connection bookkeeping (listener fd, counter ordering); both are
+fixed, and it is TSan/ASan+UBSan-clean on libstdc++ and libc++ as of
+2026-12-25 (see `Docs/ResultsLog.md`).
 
 ### Remaining Phase 10 steps
 
-1. **Deeper concurrency/race stress test** — beyond the single smoke test:
-   many concurrent fast clients mixed with slow/idle/abrupt-disconnect
-   clients, run under TSan (races) and ASan+UBSan (leaks/UB) as separate
-   builds. Completion: no sanitizer reports and no leaked fds/threads
-   after the burst (see `Docs/Testing.md`).
+1. ~~**Deeper concurrency/race stress test**~~ — **done 2026-12-25.** The
+   harness above runs under TSan and ASan+UBSan as separate builds,
+   repeated, on both standard libraries, with no sanitizer reports. What
+   remains from the original wording: fd/thread-count leak checks around a
+   burst in a long-lived server process are not yet automated.
 2. **Graceful shutdown** — `stop()` currently wakes the listener but not
    workers blocked in `recv()` (they wait out the 30s idle timeout). Track
    active client fds, `shutdown()` them on stop so `run()` returns promptly,

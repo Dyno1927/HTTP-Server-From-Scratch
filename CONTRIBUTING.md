@@ -5,13 +5,13 @@ Cool that you want to poke at this.
 ## Quick setup
 
 ```sh
-git clone https://github.com/Dyno-Devu/HTTP-Server-From-Scratch.git
+git clone https://github.com/Dyno1927/HTTP-Server-From-Scratch.git
 cd HTTP-Server-From-Scratch
 make
 make test
 ```
 
-You’ll need Clang (or GCC) and Make. For the CMake/library flow you’ll also need CMake.
+You’ll need Clang (or GCC) and Make. For the CMake/library flow you’ll also need CMake. I build against both libstdc++ and LLVM's libc++ in CI — if you have libc++ installed, `-stdlib=libc++` in `CXXFLAGS` is the only extra flag you need.
 
 ```sh
 cmake -S . -B Build/cmake -DCMAKE_INSTALL_PREFIX=$PWD/Build/install
@@ -28,6 +28,7 @@ ctest --test-dir Build/cmake --output-on-failure
 ## Before opening a PR
 
 - Run `make test`.
+- If you touched concurrency or socket/fd lifecycle, run the harness under TSan and ASan+UBSan too (commands in `Docs/Testing.md`) — races in this code are timing bugs and tests alone won't catch them.
 - If you touched the CMake/library surface, run the CMake build + `ctest` too.
 - Keep the change focused. No drive-by refactors.
 - Update docs when behavior or the public API changes.

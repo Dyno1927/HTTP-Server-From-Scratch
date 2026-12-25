@@ -52,6 +52,7 @@ Current phase: **Phase 10 in progress (concurrency/perf)**. Phase 9 packaged the
 ## Known limitations
 
 - Thread-per-connection model only (bounded by `maxConnections`); no worker pool or event loop yet.
+- `stop()` closes the listener but does not wake workers blocked in `recv()`: idle keep-alive clients drain on the idle timeout (30s default) rather than an explicit graceful shutdown. That's a remaining Phase 10 task.
 - `HTTP/1.0` keep-alive is honoured only when explicitly requested
   (`Connection: keep-alive`); `HTTP/1.1` keep-alive is the default.
 - Error responses are generic; no detail is echoed back to the client.

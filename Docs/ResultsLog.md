@@ -165,3 +165,45 @@ c=200
 - Under the default cap (`maxConnections=128`), the `/health` path stayed clean and fast on loopback (~180k req/s, sub-ms p99).
 - Past the cap, the server drops extra connections (by design right now), which shows up as wrk read/connect errors and lower effective throughput. That's protection, not graceful load shedding.
 - This is a loopback micro-benchmark of one tiny endpoint. Good baseline signal, not a full Phase 10 performance story.
+
+## 2026-12-25 — Lesson 1: sanitizers on both stdlibs (libstdc++ + libc++)
+
+I built the concurrency harness (`Tests/ServerConcurrencyTests.cpp`) under TSan
+and ASan+UBSan, against libstdc++ (default) and libc++ 23 (`-stdlib=libc++`),
+separate `make clean` builds each time. Commands are in `Docs/Testing.md`.
+
+### TSan found two real races (libstdc++ build)
+
+1. `serverFd_` was a plain `int`: `stop()` wrote it (`Src/Server.cpp:396`)
+   while the accept thread read it in `accept()` (`Src/Server.cpp:226`).
+   Fixed by making it `std::atomic<int>` with an `exchange(-1)` in `stop()`
+   (exactly one caller owns the fd now).
+2. Detached workers did their final `activeConnections_` decrement with
+   `memory_order_relaxed` and exited unjoined, so there was no happens-before
+   between their last access and `Server` destruction. Fixed with
+   `acq_rel` RMWs / `acquire` loads so the counter's RMW chain synchronizes
+   worker exit with the destructor.
+
+Pre-fix: exit 66, 4 warnings per run, all five harness scenarios still passing
+(races ≠ wrong answers, which is exactly why I needed TSan). Post-fix below.
+
+### Results (post-fix, final code)
+
+| Build | Runs | Result |
+|---|---|---|
+| TSan, libstdc++ | 8 (5 + 3 re-verified) | exit 0, 0 warnings |
+| TSan, libc++ 23 | 3 | exit 0, 0 warnings |
+| ASan+UBSan, libstdc++ | 4 | exit 0, 0 reports (incl. leaks) |
+| ASan+UBSan, libc++ 23 | 3 | exit 0, 0 reports (incl. leaks) |
+| Normal `make test`, both stdlibs | 1 each | all pass, no compiler warnings |
+
+One self-inflicted note for future me: I first made the counter *loads*
+`acq_rel` too, which is invalid — `load()` only allows
+relaxed/acquire/seq_cst. The normal `-O0` build's libstdc++ assertions caught
+it instantly. The sanitizers hadn't complained because x86 makes it harmless
+there. Load orderings now: RMW `acq_rel`, loads `acquire`.
+
+CI now covers all of this: the `sanitizers` job runs the TSan harness
+(libstdc++), and a new `libcxx` job runs `make test` + TSan + ASan harnesses
+against libc++. The races were in my code, not in either stdlib — both
+libraries agree the fixed code is clean.

@@ -53,7 +53,7 @@ Server::~Server()
     stop();
     // Workers are detached; wait for them before tearing down members they use.
     std::unique_lock<std::mutex> lk(connMutex_);
-    connCv_.wait(lk, [this]() { return activeConnections_.load(std::memory_order_relaxed) == 0; });
+    connCv_.wait(lk, [this]() { return activeConnections_.load(std::memory_order_acquire) == 0; });
     delete staticFiles_;
     staticFiles_ = nullptr;
 }
@@ -98,7 +98,7 @@ bool Server::createSocket()
     const int family = useIpv4 ? AF_INET : AF_INET6;
 
     serverFd_ = socket(family, SOCK_STREAM, 0);
-    if (serverFd_ < 0)
+    if (serverFd_.load() < 0)
     {
         setError(std::string("socket: ") + std::strerror(errno));
         return false;
@@ -110,7 +110,7 @@ bool Server::createSocket()
         // Best-effort: dual-stack is the friendly default, but some platforms
         // may not support toggling it. Ignore failure here; bind() will report
         // real errors.
-        setsockopt(serverFd_, IPPROTO_IPV6, IPV6_V6ONLY, &v6only, sizeof(v6only));
+        setsockopt(serverFd_.load(), IPPROTO_IPV6, IPV6_V6ONLY, &v6only, sizeof(v6only));
     }
 
     return true;
@@ -119,7 +119,7 @@ bool Server::createSocket()
 bool Server::setReuseAddr()
 {
     int opt = 1;
-    if (setsockopt(serverFd_, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0)
+    if (setsockopt(serverFd_.load(), SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0)
     {
         setError(std::string("setsockopt(SO_REUSEADDR): ") + std::strerror(errno));
         return false;
@@ -152,7 +152,7 @@ bool Server::bindTo()
             setError("bind: invalid IPv4 host '" + host + "'");
             return false;
         }
-        if (bind(serverFd_, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0)
+        if (bind(serverFd_.load(), reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0)
         {
             setError(std::string("bind: ") + std::strerror(errno));
             return false;
@@ -178,7 +178,7 @@ bool Server::bindTo()
         return false;
     }
 
-    if (bind(serverFd_, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0)
+    if (bind(serverFd_.load(), reinterpret_cast<sockaddr *>(&addr), sizeof(addr)) < 0)
     {
         setError(std::string("bind: ") + std::strerror(errno));
         return false;
@@ -191,7 +191,7 @@ bool Server::listenOn(int backlog)
     int b = backlog;
     if (b <= 0)
         b = config_.backlog > 0 ? config_.backlog : SOMAXCONN;
-    if (listen(serverFd_, b) < 0)
+    if (listen(serverFd_.load(), b) < 0)
     {
         setError(std::string("listen: ") + std::strerror(errno));
         return false;
@@ -223,7 +223,7 @@ bool Server::listenAndRun()
 
 int Server::acceptClient()
 {
-    int clientFd = accept(serverFd_, nullptr, nullptr);
+    int clientFd = accept(serverFd_.load(), nullptr, nullptr);
     if (clientFd < 0)
     {
         if (errno != EINTR && !stopRequested_.load())
@@ -277,6 +277,8 @@ void Server::handleClient(int clientFd)
 
     while (!stopRequested_.load())
     {
+        // Check the parser before recv(): bytes after the previous request
+        // (pipelining) may already complete the next one.
         ParseResult result = parser.feed(std::string{});
 
         if (result == ParseResult::Error)
@@ -342,10 +344,10 @@ void Server::run()
 
         // Reserve a slot atomically so we don't overshoot maxConnections when
         // multiple accepts race (bounded thread-per-connection, Phase 10).
-        int prev = activeConnections_.fetch_add(1, std::memory_order_relaxed);
+        int prev = activeConnections_.fetch_add(1, std::memory_order_acq_rel);
         if (prev >= config_.maxConnections)
         {
-            activeConnections_.fetch_sub(1, std::memory_order_relaxed);
+            activeConnections_.fetch_sub(1, std::memory_order_acq_rel);
             close(clientFd);
             continue;
         }
@@ -357,7 +359,7 @@ void Server::run()
                 [this, clientFd]()
                 {
                     handleClient(clientFd);
-                    if (activeConnections_.fetch_sub(1, std::memory_order_relaxed) == 1)
+                    if (activeConnections_.fetch_sub(1, std::memory_order_acq_rel) == 1)
                     {
                         std::lock_guard<std::mutex> lk(connMutex_);
                         connCv_.notify_all();
@@ -370,7 +372,7 @@ void Server::run()
             // Thread creation failed (resource pressure). Drop the connection
             // and roll back the counter so we don't leak slots.
             close(clientFd);
-            if (activeConnections_.fetch_sub(1, std::memory_order_relaxed) == 1)
+            if (activeConnections_.fetch_sub(1, std::memory_order_acq_rel) == 1)
             {
                 std::lock_guard<std::mutex> lk(connMutex_);
                 connCv_.notify_all();
@@ -381,19 +383,21 @@ void Server::run()
     // Wait for in-flight handlers to finish so run() returns only after the
     // server is fully quiesced (handlers may still be draining on timeouts).
     std::unique_lock<std::mutex> lk(connMutex_);
-    connCv_.wait(lk, [this]() { return activeConnections_.load(std::memory_order_relaxed) == 0; });
+    connCv_.wait(lk, [this]() { return activeConnections_.load(std::memory_order_acquire) == 0; });
 }
 
 void Server::stop()
 {
     stopRequested_.store(true);
-    if (serverFd_ >= 0)
+    // exchange(): exactly one stop() caller owns the fd, even if stop() is
+    // called concurrently or twice (explicit stop + destructor).
+    int fd = serverFd_.exchange(-1);
+    if (fd >= 0)
     {
         // shutdown wakes a blocking accept/recv on some platforms; close is
         // the portable fallback. Ignore errors during teardown.
-        shutdown(serverFd_, SHUT_RDWR);
-        close(serverFd_);
-        serverFd_ = -1;
+        shutdown(fd, SHUT_RDWR);
+        close(fd);
     }
 }
 

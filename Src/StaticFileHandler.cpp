@@ -107,7 +107,6 @@ bool StaticFileHandler::percentDecode(const std::string &in, std::string &out)
     {
         if (in[i] == '%')
         {
-            // Ensure two characters follow '%'
             if (i + 2 >= in.size())
             {
                 return false;
@@ -116,7 +115,6 @@ bool StaticFileHandler::percentDecode(const std::string &in, std::string &out)
             int high = hexValue(in[i + 1]);
             int low = hexValue(in[i + 2]);
 
-            // Reject non-hex characters
             if (high < 0 || low < 0)
             {
                 return false;
@@ -131,7 +129,7 @@ bool StaticFileHandler::percentDecode(const std::string &in, std::string &out)
             }
 
             out.push_back(static_cast<char>(decoded));
-            i += 2; // Skip the two hex digits just processed
+            i += 2;
         }
         else
         {

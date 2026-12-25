@@ -6,8 +6,8 @@
 make test
 ```
 
-Builds and runs all unit tests in `Tests/` (parser, router, static file handler).
-Returns non-zero on any failure.
+Builds and runs all tests in `Tests/` (parser, router, response, static file
+handler, and the Phase 10 concurrency harness). Returns non-zero on any failure.
 
 ## Sanitizers
 
@@ -16,6 +16,28 @@ make san          # ASan + UBSan build of the server
 make clean
 make CXX=clang++ CXXFLAGS="-std=c++20 -Wall -Wextra -g -O0 -IInclude -fsanitize=address,undefined" test
 ```
+
+## libc++ (second standard library)
+
+By default everything links libstdc++ (GCC's library, even under Clang). I also
+run the full suite against LLVM's libc++ — on Arch that's `pacman -S libc++ libc++abi`,
+on Debian/Ubuntu `apt install libc++-dev libc++abi-dev`. The only extra flag is
+`-stdlib=libc++`; always `make clean` first so objects don't mix stdlibs:
+
+```sh
+make clean
+make CXXFLAGS="-std=c++20 -Wall -Wextra -g -O1 -IInclude -pthread -stdlib=libc++" test
+
+# sanitizers against libc++ (separate clean builds, as always)
+make clean && make CXXFLAGS="-std=c++20 -Wall -Wextra -g -O1 -IInclude -pthread -stdlib=libc++ -fsanitize=thread" Build/ServerConcurrencyTests
+./Build/ServerConcurrencyTests
+
+make clean && make CXXFLAGS="-std=c++20 -Wall -Wextra -g -O1 -IInclude -pthread -stdlib=libc++ -fsanitize=address,undefined" Build/ServerConcurrencyTests
+./Build/ServerConcurrencyTests
+```
+
+CI runs all of this in the `libcxx` job. Results from my first libc++ pass
+(2026-12-25) are in [`Docs/ResultsLog.md`](ResultsLog.md).
 
 ## Fuzzing (parser)
 
@@ -63,6 +85,22 @@ printf 'GET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n' | nc 127.0
 ```
 
 ## Phase 10 race/leak checks (commands)
+
+The main vehicle is the concurrency harness binary — it exercises the server
+under concurrent load and exits non-zero on TSan warnings (exit 66), so loop
+it a few times per build:
+
+```sh
+make clean
+make CXXFLAGS="-std=c++20 -Wall -Wextra -g -O1 -IInclude -pthread -fsanitize=thread" Build/ServerConcurrencyTests
+for i in 1 2 3; do ./Build/ServerConcurrencyTests || break; done
+```
+
+This is how I found two real races on 2026-12-25 (plain-`int` listener fd
+raced by `stop()` vs `accept()`, and relaxed counter ops missing
+happens-before for detached workers); both are fixed and the harness is
+TSan/ASan-clean on libstdc++ and libc++. Details in
+[`Docs/ResultsLog.md`](ResultsLog.md).
 
 TSAN (data races). TSAN is **not** compatible with ASan, so run it as its own build.
 
@@ -153,5 +191,9 @@ Notes:
 
 ## CI
 
-`.github/workflows/Build.yml` runs the matrix build, `make test`, and the
-sanitizer build on every push/PR to `stable` and `dev`.
+`.github/workflows/Build.yml` runs on every push/PR to `stable` and `dev`:
+
+- matrix build with Clang and GCC + `make test`
+- sanitizers: ASan+UBSan test run, TSan concurrency harness, parser fuzz smoke
+- `libcxx` job: full test suite + TSan/ASan harness runs against libc++
+- CMake build + `ctest` + install/consume smoke test, and the Docker image

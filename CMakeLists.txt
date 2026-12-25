@@ -14,9 +14,8 @@ include(GNUInstallDirs)
 find_package(Threads REQUIRED)
 
 # --- Library ---------------------------------------------------------------
-# TODO(phase-9): move public headers to Include/http/ (Server.hpp, Request.hpp,
-# Response.hpp, Router.hpp, etc.). Keep internal headers private (Src/ or
-# Src/Internal/). For now this lists the current sources as a starting point.
+# Public headers live in Include/http/; internal/compat headers stay in the
+# Include/ root and Src/.
 set(HTTP_SERVER_SOURCES
     Src/HTTPParser.cpp
     Src/HTTPResponse.cpp
@@ -44,8 +43,7 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
 endif()
 
 # --- Example app -----------------------------------------------------------
-# TODO(phase-9): move demo wiring (routes/store) out of the library into this
-# example. The example should use only public headers.
+# Example app: uses only the public <http/...> API.
 option(HTTP_SERVER_BUILD_EXAMPLES "Build example applications" ON)
 if (HTTP_SERVER_BUILD_EXAMPLES)
     add_executable(basic_server Examples/BasicServer.cpp)
@@ -53,7 +51,7 @@ if (HTTP_SERVER_BUILD_EXAMPLES)
 endif()
 
 # --- Tests -----------------------------------------------------------------
-# TODO(phase-9): port existing Makefile tests into CTest.
+# Tests via CTest (mirror of the Makefile test binaries).
 option(HTTP_SERVER_BUILD_TESTS "Build tests" ON)
 if (HTTP_SERVER_BUILD_TESTS)
     enable_testing()

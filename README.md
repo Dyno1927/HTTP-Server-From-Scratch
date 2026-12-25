@@ -22,7 +22,7 @@ Docs/        scope, roadmap, testing, security
 Examples/    small apps using the public library API
 Include/     public headers (`Include/http/`) + internal/compat headers
 Src/         library implementation + demo main
-Tests/       unit tests + CMake consume smoke test
+Tests/       unit tests + concurrency harness + CMake consume smoke test
 Dockerfile   container build/run
 LICENSE      MIT
 Makefile     build + run + san + tests
@@ -36,13 +36,15 @@ Everything builds with Clang and C++20:
 ```sh
 make          # build Build/Server
 make run      # build, then run it (listens on [::1]:8080 by default)
-make test     # build and run the unit tests (Tests/)
+make test     # build and run the tests (Tests/), incl. the concurrency harness
 make san      # rebuild with AddressSanitizer + UndefinedBehaviorSanitizer
 make clean    # remove Build/
 ```
 
 If GCC is the only compiler you have, `make CXX=g++` works too (and
-`make CXX=g++ test` for tests).
+`make CXX=g++ test` for tests). I also build against LLVM's libc++ now —
+add `-stdlib=libc++` to `CXXFLAGS` if you have it installed; CI covers both
+standard libraries (see `Docs/Testing.md`).
 
 ## Testing
 
@@ -99,8 +101,10 @@ I keep `stable` green and do all work on `dev`.
 
 GitHub Actions (`.github/workflows/Build.yml`) runs on every push and pull
 request to `stable` (and `dev`): a matrix build with both Clang and GCC, the
-unit tests (`make test`), and a sanitizer build (ASan + UBSan). A green check
-means the code compiles on both compilers, the tests pass, and it stays
+tests (`make test`), sanitizer builds (ASan + UBSan, plus TSan on the
+concurrency harness), and a libc++ job that repeats the tests and sanitizers
+against LLVM's standard library. A green check means the code compiles on
+both compilers and both stdlibs, the tests pass, and it stays
 sanitizer-clean.
 
 ## Status
@@ -113,11 +117,15 @@ place for consumption from another CMake project.
 
 Phase 10 (concurrency and performance) is **in progress**: the server now handles
 connections concurrently with a bounded thread-per-connection model (`maxConnections`
-cap), so one slow client doesn't block the rest. Baselines/benchmarks and the
-next concurrency models (worker pool / event loop) are still ahead.
+cap), so one slow client doesn't block the rest. I added a concurrency harness
+(`Tests/ServerConcurrencyTests.cpp`) that throws fast, slow, idle keep-alive,
+abruptly disconnecting, and over-cap clients at a real server; TSan caught two
+races in my connection bookkeeping, I fixed them, and the harness is now clean
+under TSan and ASan+UBSan on both libstdc++ and libc++ (see `Docs/ResultsLog.md`).
+Graceful shutdown and the worker-pool/event-loop comparison are still ahead.
 
 Previous phases (1-8) are tagged `phase-1`..`phase-8`. Builds clean on Clang and
-GCC, tests pass, sanitizer-clean (ASan + UBSan).
+GCC against libstdc++ or libc++, tests pass, sanitizer-clean (TSan, ASan + UBSan).
 
 ## License
 
