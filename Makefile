@@ -40,6 +40,10 @@ Build/StaticFileHandlerTests: Tests/StaticFileHandlerTests.cpp Src/StaticFileHan
 Build/ResponseTests: Tests/ResponseTests.cpp Src/HTTPResponse.cpp | Build
 	$(CXX) $(CXXFLAGS) -o $@ $^
 
+# concurrency harness (Lesson 0, Phase 10): real server via public API + raw-socket clients
+Build/ServerConcurrencyTests: Tests/ServerConcurrencyTests.cpp Src/Server.cpp Src/Router.cpp Src/HTTPResponse.cpp Src/HTTPParser.cpp Src/StaticFileHandler.cpp | Build
+	$(CXX) $(CXXFLAGS) -o $@ $^
+
 # libFuzzer smoke target (manual)
 fuzz: Build/FuzzParser
 	./Build/FuzzParser -max_total_time=30 -rss_limit_mb=256

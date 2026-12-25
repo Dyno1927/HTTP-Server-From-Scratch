@@ -1,18 +1,10 @@
+#include "Item.hpp"
 #include "http/Server.hpp"
 
 #include <cstdlib>
 #include <iostream>
 #include <map>
 #include <string>
-
-namespace
-{
-struct Item
-{
-    int id = 0;
-    std::string name;
-};
-} // namespace
 
 // Example consumer: uses only the public <http/...> API.
 int main()

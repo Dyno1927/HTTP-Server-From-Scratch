@@ -86,6 +86,11 @@ if (HTTP_SERVER_BUILD_TESTS)
     target_include_directories(static_file_handler_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Include)
     target_compile_features(static_file_handler_tests PRIVATE cxx_std_20)
     add_test(NAME static_file_handler_tests COMMAND static_file_handler_tests)
+
+    # concurrency harness (Lesson 0, Phase 10): public API + raw-socket clients
+    add_executable(server_concurrency_tests Tests/ServerConcurrencyTests.cpp)
+    target_link_libraries(server_concurrency_tests PRIVATE http_server::http_server)
+    add_test(NAME server_concurrency_tests COMMAND server_concurrency_tests)
 endif()
 
 # --- Install / package -----------------------------------------------------

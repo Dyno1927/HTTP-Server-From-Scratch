@@ -790,30 +790,39 @@ These are potential future directions, not commitments.
 
 ## 12. Immediate Next Steps
 
-Phases 1, 2, 3, 4, 5, 6, 7 and 8 are complete and tagged (`phase-1`..`phase-8`).
-The next milestone is **Phase 9 — Reusable C++ Library API**.
+Phases 1–8 are complete and tagged (`phase-1`..`phase-8`), as are Phase 9
+(reusable library API, `phase-9`) and Phase 9.1 (IPv6-first server API,
+`phase-9.1`). The current milestone is **Phase 10 — Concurrency and
+Performance**, in progress on `dev` (no Phase 10 tag/release yet).
 
-### Step 1 — Connection state machine
-* Read -> parse -> respond -> (close or reuse). Handle partial I/O on both
-  sides.
+Done so far in Phase 10: bounded thread-per-connection accept loop
+(`maxConnections`, default 128), worker drain on `run()` exit/destruction,
+TSan + ASan/UBSan smoke checks, and first `wrk` baselines in
+`Docs/ResultsLog.md`.
 
-### Step 2 — Keep-alive
-* Multiple requests on one TCP connection. Honour `Connection: close` and
-  HTTP/1.0 default-close. Only possible now that framing (Phase 5) is solid.
+### Remaining Phase 10 steps
 
-### Step 3 — Preserve leftover bytes
-* `takeRequest()` must keep trailing bytes in `buffer_` for the next request
-  instead of clearing them (pipelining).
+1. **Deeper concurrency/race stress test** — beyond the single smoke test:
+   many concurrent fast clients mixed with slow/idle/abrupt-disconnect
+   clients, run under TSan (races) and ASan+UBSan (leaks/UB) as separate
+   builds. Completion: no sanitizer reports and no leaked fds/threads
+   after the burst (see `Docs/Testing.md`).
+2. **Graceful shutdown** — `stop()` currently wakes the listener but not
+   workers blocked in `recv()` (they wait out the 30s idle timeout). Track
+   active client fds, `shutdown()` them on stop so `run()` returns promptly,
+   and wire a signal handler in the demo `main`. Completion: idle
+   keep-alive clients don't stall shutdown.
+3. **Bounded worker pool, then optional `poll`/`epoll` comparison** — replace
+   detached thread-per-connection with a fixed pool + bounded queue behind
+   the same `handleClient()` logic, re-run the same benchmarks/load, and
+   only try an event loop if measurements justify it. Completion: perf
+   claims backed by reproducible before/after numbers in
+   `Docs/ResultsLog.md`.
+4. **Concurrency integration test** — automate the above (concurrent
+   clients, slow-client isolation, cap enforcement, shutdown timing) as a
+   test binary wired into `make test`/CI, not just manual `nc`/`wrk` runs.
 
-### Step 4 — Timeouts and limits
-* Read/write timeouts, idle connection timeout, connection count cap.
-
-### Step 5 — Client disconnect handling
-* Handle `recv` returning 0 / `send` failures without crashing or leaking fds.
-
-### Step 6 — Validate and document
-* Multiple requests on one connection, `Connection: close`, slow clients,
-  partial writes, idle timeout. Update `Docs/HTTP-SCOPE.md`.
+After Phase 10: **Phase 11 — Production-Oriented Readiness** (see above).
 
 ---
 

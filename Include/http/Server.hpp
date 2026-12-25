@@ -50,6 +50,13 @@ struct ServerConfig
         c.port = port;
         return c;
     }
+    static ServerConfig lanV4(uint16_t port = 8080)
+    {
+        ServerConfig c;
+        c.host = "0.0.0.0";
+        c.port = port;
+        return c;
+    }
 };
 
 class Server
